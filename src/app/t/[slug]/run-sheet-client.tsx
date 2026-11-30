@@ -2121,7 +2121,7 @@ function RunSheetContent({
   }, [slug, tournament, games, alerts, options, manualMealMode]);
 
   const formatTime = (totalMinutes: number) => {
-    let normalized = (totalMinutes + 1440) % 1440;
+    const normalized = ((totalMinutes % 1440) + 1440) % 1440;
     const hours24 = Math.floor(normalized / 60);
     const mins = normalized % 60;
     const ampm = hours24 >= 12 ? "PM" : "AM";
@@ -2625,9 +2625,12 @@ function RunSheetContent({
 
   const isSameCalendarDay = (a?: Game, b?: Game) => {
     if (!a || !b) return false;
-    const labelA = (a.dayLabel || "").trim().toLowerCase();
-    const labelB = (b.dayLabel || "").trim().toLowerCase();
-    if (labelA && labelB) return labelA === labelB;
+    const dsA = ((a as any)?.dateStr || "").trim();
+    const dsB = ((b as any)?.dateStr || "").trim();
+    if (dsA && dsB) return dsA === dsB;
+    const labelA = (a.dayLabel || "").trim().toLowerCase().replace(/[·,]/g, " ").replace(/\s+/g, " ");
+    const labelB = (b.dayLabel || "").trim().toLowerCase().replace(/[·,]/g, " ").replace(/\s+/g, " ");
+    if (labelA && labelB && labelA === labelB) return true;
     const dateA = parseGameCalendarDate(a.dayLabel, new Date().getFullYear());
     const dateB = parseGameCalendarDate(b.dayLabel, new Date().getFullYear());
     if (!dateA || !dateB) return false;
@@ -3430,8 +3433,22 @@ function RunSheetContent({
     document.body.scrollTop = 0;
   }, [activeTab]);
 
-  // Dynamic Day-1 same-day downtime calculations (Lunch between consecutive Day-1 games; Dinner after final Day-1 game)
+  // Dynamic same-day downtime calculations (never wrap across overnight calendar breaks)
   const realGamesList = games.filter((g) => !g.isPlaceholder);
+  const findSameDayPair = (list: Game[]): [Game, Game] | null => {
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i];
+      const b = list[i + 1];
+      if (!isSameCalendarDay(a, b)) continue;
+      const gap = (b.tipOffMinutes ?? 0) - ((a.tipOffMinutes ?? 0) + 75);
+      if (gap > 0) return [a, b];
+    }
+    return null;
+  };
+
+  const sameDayPair = findSameDayPair(realGamesList) || findSameDayPair(games);
+  const hasSameDayBackToBack = Boolean(sameDayPair);
+
   const firstGameRef = realGamesList[0] || games[0];
   const firstDateKey = (firstGameRef as any)?.dateStr || "";
   const firstDayKey = (firstGameRef?.dayLabel || "").trim().toLowerCase();
@@ -3448,26 +3465,28 @@ function RunSheetContent({
     .slice()
     .sort((a, b) => (a.tipOffMinutes ?? 0) - (b.tipOffMinutes ?? 0));
 
-  const lunchGameStart = day1GamesSorted[0] || { tipOffMinutes: 720 };
-  const lunchGameNext = day1GamesSorted[1] || day1GamesSorted[0] || { tipOffMinutes: 900, warmupBufferMin: 45 };
+  const lunchGameStart = sameDayPair ? sameDayPair[0] : (day1GamesSorted[0] || { tipOffMinutes: 720 });
+  const lunchGameNext = sameDayPair ? sameDayPair[1] : (day1GamesSorted[1] || day1GamesSorted[0] || { tipOffMinutes: 900, warmupBufferMin: 30 });
   const lastDay1Game = day1GamesSorted[day1GamesSorted.length - 1] || lunchGameStart;
+  const overnightNextGame = !hasSameDayBackToBack
+    ? games.find((g, idx) => idx > 0 && !isSameCalendarDay(games[0], g))
+    : undefined;
 
-  const game1EndMinutes = (lunchGameStart.tipOffMinutes ?? 720) + 75;
-  const game2WarmupMinutes =
-    day1GamesSorted.length > 1
-      ? Math.max(
-          game1EndMinutes,
-          (lunchGameNext.tipOffMinutes ?? 900) - (lunchGameNext.warmupBufferMin || 45)
-        )
-      : game1EndMinutes + 60;
-  const game2EndMinutes = (lastDay1Game.tipOffMinutes ?? 1080) + 75;
+  const game1EndMinutes = ((lunchGameStart.tipOffMinutes ?? 720) + 75) % 1440;
+  const game2WarmupMinutes = hasSameDayBackToBack
+    ? Math.max(
+        game1EndMinutes,
+        ((lunchGameNext.tipOffMinutes ?? 900) - (lunchGameNext.warmupBufferMin || 30)) % 1440
+      )
+    : game1EndMinutes;
+  const game2EndMinutes = ((lastDay1Game.tipOffMinutes ?? 1080) + 75) % 1440;
 
   // Evening block reference: 9:30 PM (1290 mins) wind-down / hotel return
-  const eveningEndMinutes = Math.max(1290, game2EndMinutes + 60);
+  const eveningEndMinutes = Math.min(1410, Math.max(1290, game2EndMinutes + 60));
 
   // LUNCH vs DINNER DETERMINATION
   const gapMidpointMinutes = Math.floor((game1EndMinutes + game2WarmupMinutes) / 2);
-  const autoIsLunch = gapMidpointMinutes >= 720 && gapMidpointMinutes <= 960;
+  const autoIsLunch = hasSameDayBackToBack && gapMidpointMinutes >= 690 && gapMidpointMinutes <= 960;
   const isLunch = manualMealMode === "auto" ? autoIsLunch : manualMealMode === "lunch";
 
   // Context-aware downtime calculations based on mode:
@@ -3476,6 +3495,14 @@ function RunSheetContent({
   const totalWindowMinutes = Math.max(0, activeWindowEnd - activeWindowStart);
   const windowHours = Math.floor(totalWindowMinutes / 60);
   const windowRemainingMins = totalWindowMinutes % 60;
+  const downtimeWindowLabel =
+    isLunch && !hasSameDayBackToBack
+      ? `Pre-Game / Post-Game Fuel Near ${primarySatVenueLabel}`
+      : activeWindowStart < 690
+        ? "Morning Recovery Window"
+        : activeWindowStart <= 960
+          ? "Midday / Lunch Downtime Window"
+          : "Dinner / Evening Downtime Window";
 
   // Vote closing time: for lunch it's 30m before Game 1 ends; for dinner 30m before final Day-1 tip-off
   const voteClosingMinutes = isLunch
@@ -5954,31 +5981,51 @@ function RunSheetContent({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black tracking-tight uppercase text-[#0B192C] flex items-center gap-1.5">
                 {isLunch ? <Salad className="w-4 h-4 text-[#0B192C]" /> : <Utensils className="w-4 h-4 text-[#0B192C]" />}
-                {isLunch ? "Lunch Downtime Window" : "Dinner Downtime Window"}
+                {downtimeWindowLabel}
               </span>
               <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5 tabular-nums">
-                {isSchedulePendingState ? "TBD" : `${windowHours}h ${windowRemainingMins}m Window`}
+                {isSchedulePendingState
+                  ? "TBD"
+                  : isLunch && !hasSameDayBackToBack
+                    ? "Overnight Break"
+                    : `${windowHours}h ${windowRemainingMins}m Window`}
               </span>
             </div>
             
             <div className="mt-3 flex items-baseline justify-between border-t border-[#DCE1E7] pt-3">
               <div>
-                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Available Downtime</p>
+                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  {isLunch && !hasSameDayBackToBack ? "Schedule Status" : "Available Downtime"}
+                </p>
                 <p className="text-base font-black text-[#0B192C] tracking-tight mt-0.5 tabular-nums">
                   {isSchedulePendingState
                     ? "Schedule Pending"
-                    : `${formatTime(activeWindowStart)} – ${formatTime(activeWindowEnd)}`}
+                    : isLunch && !hasSameDayBackToBack
+                      ? `Overnight Break — Next Tip-Off ${
+                          overnightNextGame
+                            ? `${overnightNextGame.dayLabel ? `${overnightNextGame.dayLabel}, ` : ""}${formatTime(overnightNextGame.tipOffMinutes)}`
+                            : "TBD"
+                        }`
+                      : `${formatTime(activeWindowStart)} – ${formatTime(activeWindowEnd)}`}
                 </p>
               </div>
               <div className="text-right">
                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  {isLunch ? "Game 2 Arrival" : hasRealHotel ? "Evening Wind-Down" : "Post-Game Meal"}
+                  {isLunch
+                    ? hasSameDayBackToBack
+                      ? `Game ${lunchGameNext.gameNumber || 2} Arrival`
+                      : "Next Venue Fuel"
+                    : hasRealHotel
+                      ? "Evening Wind-Down"
+                      : "Post-Game Meal"}
                 </p>
                 <p className="text-sm font-black text-[#0B192C] mt-0.5 tabular-nums">
                   {isSchedulePendingState
                     ? "Updates once tip-offs drop"
                     : isLunch
-                      ? `Be at gym by ${formatTime(activeWindowEnd)}`
+                      ? hasSameDayBackToBack
+                        ? `Be at gym by ${formatTime(activeWindowEnd)}`
+                        : `Near ${overnightNextGame?.venueName || primarySatVenueLabel}`
                       : hasRealHotel
                         ? `Back at hotel by ${formatTime(activeWindowEnd)}`
                         : `Wrap up by ${formatTime(activeWindowEnd)}`}
