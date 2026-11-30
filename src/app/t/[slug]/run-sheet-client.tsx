@@ -2697,21 +2697,46 @@ function RunSheetContent({
     await persistGamesToSupabase(updatedGames);
   };
 
-  const getTeamMonogram = (name?: string): string => {
-    const cleaned = (name || "")
-      .trim()
+  const getTeamMonogram = (name?: string, isPlaceholder?: boolean): string => {
+    const raw = (name || "").trim();
+    if (
+      isPlaceholder ||
+      /\b(tbd|pool\s*placement|crossover|semifinal|semi-final|final|championship|playoff|round\s*robin|seeded|winner|loser|place\s*game)\b/i.test(
+        raw
+      )
+    ) {
+      return "TBD";
+    }
+    const BLOCKED_MONOGRAMS = new Set(["POO", "ASS", "CUM", "FUK", "SEX", "TIT"]);
+    const cleaned = raw
       .replace(/^(the|a|an)\s+/i, "")
       .replace(/^\d+\s+/, "");
     const words = cleaned.split(/\s+/).filter(Boolean);
+    const wordInitials = words
+      .map((w) => w.replace(/[^a-zA-Z]/g, "").charAt(0).toUpperCase())
+      .filter(Boolean)
+      .join("");
+
+    let candidate = "";
     for (const word of words) {
       const letters = word.replace(/[^a-zA-Z]/g, "").toUpperCase();
       if (letters.length >= 3) {
-        return letters.slice(0, 3);
+        candidate = letters.slice(0, 3);
+        break;
       }
     }
-    const allLetters = cleaned.replace(/[^a-zA-Z]/g, "").toUpperCase();
-    if (allLetters.length >= 3) return allLetters.slice(0, 3);
-    return (allLetters + "AWY").slice(0, 3);
+    if (!candidate) {
+      const allLetters = cleaned.replace(/[^a-zA-Z]/g, "").toUpperCase();
+      candidate = allLetters.length >= 3 ? allLetters.slice(0, 3) : (allLetters + "AWY").slice(0, 3);
+    }
+
+    if (BLOCKED_MONOGRAMS.has(candidate)) {
+      if (wordInitials.length >= 2 && !BLOCKED_MONOGRAMS.has(wordInitials.slice(0, 3))) {
+        return wordInitials.slice(0, 3);
+      }
+      return "OPP";
+    }
+    return candidate;
   };
 
   const formatVenueSubAddress = (venueAddress?: string, city?: string) => {
@@ -5566,7 +5591,7 @@ function RunSheetContent({
                             aria-hidden="true"
                             className="w-11 h-11 rounded-xl bg-[#F3EFEA] text-[#4B5563] font-black text-xs tracking-widest flex items-center justify-center shrink-0"
                           >
-                            {getTeamMonogram(oppTeamName)}
+                            {getTeamMonogram(oppTeamName, isPlaceholderGame)}
                           </span>
                           <div className="min-w-0">
                             <h3 className="text-[18px] font-extrabold text-[#0F1E36] leading-tight">
