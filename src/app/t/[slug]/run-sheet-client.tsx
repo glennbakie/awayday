@@ -4375,26 +4375,42 @@ function RunSheetContent({
               )}
             </div>
           )}
-
-          {/* Second Row: Full-Width "Pass to another squad" Action Bar (Schedule tab only) */}
-          {activeTab === "schedule" && (
-            <div className="w-full pt-2 pb-0.5">
-              <button
-                type="button"
-                onClick={() => setShowPassModal(true)}
-                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-full bg-[#D8C7B1] hover:bg-[#CEBCA4] active:bg-[#C5B198] border-[1.5px] border-[#C5B198] text-[#0B192C] text-xs font-black tracking-tight shadow-tactile-sm active:scale-[0.98] transition-all select-none cursor-pointer"
-                aria-label="Pass AwayDay to another squad"
-              >
-                <span>⚡ Pass to another squad ⚡</span>
-              </button>
-            </div>
-          )}
         </div>
       </header>
 
       <main className="max-w-md mx-auto w-full px-3 sm:px-4 pb-32 pt-1">
         {activeTab === "schedule" && (
           <div key="schedule" className="animate-in fade-in-50 duration-200 ease-out">
+        {/* Dual Prominent Share Buttons */}
+        <div className="space-y-1.5 pt-1 mb-3">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handlePassToMyTeam}
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pass to my team</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWithAnotherSquad}
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Share with a Squad</span>
+            </button>
+          </div>
+          {quickShareToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {quickShareToast}
+            </div>
+          )}
+        </div>
         {unifiedActiveTournaments.length >= 1 && (
           <section aria-label="My Squads" className="mb-3">
             <div className="flex items-center justify-between px-1 mb-1.5">
@@ -6222,18 +6238,18 @@ function RunSheetContent({
             <button
               type="button"
               onClick={handlePassToMyTeam}
-              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Pass to my team</span>
+              <span>Pass to my team</span>
             </button>
             <button
               type="button"
               onClick={handleShareWithAnotherSquad}
-              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Share with another Squad</span>
+              <span>Share with a Squad</span>
             </button>
           </div>
           {quickShareToast && (
@@ -7084,18 +7100,18 @@ function RunSheetContent({
             <button
               type="button"
               onClick={handlePassToMyTeam}
-              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Pass to my team</span>
+              <span>Pass to my team</span>
             </button>
             <button
               type="button"
               onClick={handleShareWithAnotherSquad}
-              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Share with another Squad</span>
+              <span>Share with a Squad</span>
             </button>
           </div>
           {quickShareToast && (
