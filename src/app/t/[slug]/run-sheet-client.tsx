@@ -2283,15 +2283,57 @@ function RunSheetContent({
     }
   };
 
+  const [shiftUndoToast, setShiftUndoToast] = useState<{
+    gameId: string;
+    gameLabel: string;
+    deltaLabel: string;
+    prevTipOffMinutes: number;
+  } | null>(null);
+  const shiftToastTimerRef = useRef<number | null>(null);
+
   const shiftGameTime = (gameId: string, deltaMinutes: number) => {
-    setGames(prev => {
-      const updated = prev.map(g => {
+    setGames((prev) => {
+      const targetIdx = prev.findIndex((g) => g.id === gameId);
+      const targetGame = targetIdx >= 0 ? prev[targetIdx] : null;
+      if (targetGame) {
+        const gameLabel = `Game ${targetGame.gameNumber || targetIdx + 1}`;
+        const deltaLabel = deltaMinutes > 0 ? `+${deltaMinutes}m` : `${deltaMinutes}m`;
+        const prevTipOffMinutes = targetGame.tipOffMinutes;
+        setShiftUndoToast({
+          gameId,
+          gameLabel,
+          deltaLabel,
+          prevTipOffMinutes,
+        });
+        if (typeof window !== "undefined") {
+          if (shiftToastTimerRef.current) {
+            window.clearTimeout(shiftToastTimerRef.current);
+          }
+          shiftToastTimerRef.current = window.setTimeout(() => {
+            setShiftUndoToast(null);
+          }, 6000);
+        }
+      }
+      const updated = prev.map((g) => {
         if (g.id !== gameId) return g;
         return { ...g, tipOffMinutes: g.tipOffMinutes + deltaMinutes };
       });
       void persistGamesToSupabase(updated);
       return updated;
     });
+  };
+
+  const handleUndoQuickShift = () => {
+    if (!shiftUndoToast) return;
+    const { gameId, prevTipOffMinutes } = shiftUndoToast;
+    setGames((prev) => {
+      const updated = prev.map((g) =>
+        g.id === gameId ? { ...g, tipOffMinutes: prevTipOffMinutes } : g
+      );
+      void persistGamesToSupabase(updated);
+      return updated;
+    });
+    setShiftUndoToast(null);
   };
 
   const minutesToTimeInput = (totalMinutes: number) => {
@@ -4033,19 +4075,16 @@ function RunSheetContent({
   const syncPillMeta =
     syncStatus === "connecting"
       ? {
-          label: "CONNECTING",
-          pillClass: "bg-emerald-50 border border-emerald-200/60 text-emerald-700",
+          label: "connecting",
           dotClass: "bg-emerald-500 animate-pulse",
         }
       : syncStatus === "offline"
         ? {
-            label: "Offline Cache",
-            pillClass: "bg-[#F7F6F2] border border-[#D1D5DB] text-[#0B192C]",
+            label: "offline",
             dotClass: "bg-[#D59B42]",
           }
         : {
-            label: "LIVE SYNC",
-            pillClass: "bg-emerald-50 border border-emerald-200/60 text-emerald-700",
+            label: "live",
             dotClass: "bg-emerald-500 animate-pulse",
           };
 
@@ -4061,6 +4100,75 @@ function RunSheetContent({
   const shareText = `Hey! Saw another team using this mobile run-sheet called AwayDay—it tracks arrival buffers, court delays, and food spots between games so parents stay on time. They gave us a free pass for our next two tournaments: ${shareUrl}`;
 
   const [broadcastCopyToast, setBroadcastCopyToast] = useState<string | null>(null);
+  const [quickShareToast, setQuickShareToast] = useState<string | null>(null);
+
+  const triggerQuickShareToast = (msg: string) => {
+    setQuickShareToast(msg);
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => setQuickShareToast(null), 3000);
+    }
+  };
+
+  const handlePassToMyTeam = async () => {
+    const cleanUrl = getCleanTeamUrl();
+    if (!cleanUrl) return;
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({
+          title: `${tournament.teamName || "Team"} — ${tournament.name || "AwayDay"}`,
+          text: `Here is our live AwayDay run-sheet:`,
+          url: cleanUrl,
+        });
+        triggerQuickShareToast("Copied team run-sheet link!");
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(cleanUrl);
+      triggerQuickShareToast("Copied team run-sheet link!");
+    } catch {
+      // Ignore clipboard error
+    }
+  };
+
+  const handleShareWithAnotherSquad = async () => {
+    if (typeof window === "undefined") return;
+    const homeUrl = window.location.origin;
+    const pitchCopy =
+      "Check out AwayDay — we use it to organize our tournament schedules, gym directions, and food stops in one mobile link.";
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({
+          title: "AwayDay — Team Tournament Planner",
+          text: pitchCopy,
+          url: homeUrl,
+        });
+        triggerQuickShareToast("Copied AwayDay invite link!");
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(`${pitchCopy} ${homeUrl}`);
+      triggerQuickShareToast("Copied AwayDay invite link!");
+    } catch {
+      // Ignore clipboard error
+    }
+  };
+
+  const formatSquadPillLabel = (raw?: string): string => {
+    let label = (raw || "").trim();
+    if (!label) return "My Team";
+    label = label
+      .replace(/\s*\/\s*Grade\s*\d+.*$/i, "")
+      .replace(/\s+\b(?:Varsity|Junior|Senior|Jr\.?|Sr\.?)?\s*(?:Boys|Girls|Co-?ed)\b.*$/i, "")
+      .replace(/\s+\bDivision\s*[A-Z0-9]+\b.*$/i, "")
+      .trim();
+    return label || (raw || "").trim();
+  };
 
   const getCleanTeamUrl = () => {
     if (typeof window === "undefined") return "";
@@ -4173,10 +4281,12 @@ function RunSheetContent({
               <div
                 role="status"
                 aria-live="polite"
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${syncPillMeta.pillClass}`}
+                className="flex items-center gap-1.5 px-1.5 py-0.5 select-none pointer-events-none"
               >
-                <span className={`w-2 h-2 rounded-full ${syncPillMeta.dotClass}`} />
-                <span className="whitespace-nowrap">{syncPillMeta.label}</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${syncPillMeta.dotClass}`} />
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  {syncPillMeta.label}
+                </span>
               </div>
               <button
                 type="button"
@@ -4266,17 +4376,19 @@ function RunSheetContent({
             </div>
           )}
 
-          {/* Second Row: Full-Width "Pass to another squad" Action Bar */}
-          <div className="w-full pt-2 pb-0.5">
-            <button
-              type="button"
-              onClick={() => setShowPassModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-full bg-[#D8C7B1] hover:bg-[#CEBCA4] active:bg-[#C5B198] border-[1.5px] border-[#C5B198] text-[#0B192C] text-xs font-black tracking-tight shadow-tactile-sm active:scale-[0.98] transition-all select-none cursor-pointer"
-              aria-label="Pass AwayDay to another squad"
-            >
-              <span>⚡ Pass to another squad ⚡</span>
-            </button>
-          </div>
+          {/* Second Row: Full-Width "Pass to another squad" Action Bar (Schedule tab only) */}
+          {activeTab === "schedule" && (
+            <div className="w-full pt-2 pb-0.5">
+              <button
+                type="button"
+                onClick={() => setShowPassModal(true)}
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-full bg-[#D8C7B1] hover:bg-[#CEBCA4] active:bg-[#C5B198] border-[1.5px] border-[#C5B198] text-[#0B192C] text-xs font-black tracking-tight shadow-tactile-sm active:scale-[0.98] transition-all select-none cursor-pointer"
+                aria-label="Pass AwayDay to another squad"
+              >
+                <span>⚡ Pass to another squad ⚡</span>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -4320,7 +4432,7 @@ function RunSheetContent({
                         : "bg-white hover:bg-[#F7F6F2] text-[#0F1E36] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.06)]"
                     }`}
                   >
-                    <span className="truncate max-w-[160px]">{sheet.teamName || sheet.name}</span>
+                    <span className="truncate max-w-[185px]">{formatSquadPillLabel(sheet.teamName || sheet.name)}</span>
                     {shortCity && (
                       <span className={`text-[10px] font-semibold ${isActive ? "text-slate-300" : "text-[#5C6B7B]"}`}>
                         • {shortCity}
@@ -5239,37 +5351,21 @@ function RunSheetContent({
                       </div>
 
                       {/* Integrated Nested Travel Footnote */}
-                      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-[#6B7280] font-medium">
-                        {hasRealHotel ? (
-                          <>
-                            <span className="font-bold text-[#0F1E36] shrink-0 tabular-nums">
-                              {nextGame.hotelTravelMin || 15} min drive
-                            </span>
-                            <a
-                              href={getMapsUrl(heroVenueMapsQuery)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors truncate"
-                            >
-                              Check live traffic
-                            </a>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-medium text-[#6B7280] truncate">
-                              Check live drive time from your location
-                            </span>
-                            <a
-                              href={getMapsUrl(heroVenueMapsQuery)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#0F1E36] hover:underline shrink-0"
-                            >
-                              Open in Google Maps
-                            </a>
-                          </>
-                        )}
-                      </div>
+                      {hasRealHotel && (
+                        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-[#6B7280] font-medium">
+                          <span className="font-bold text-[#0F1E36] shrink-0 tabular-nums">
+                            {nextGame.hotelTravelMin || 15} min drive
+                          </span>
+                          <a
+                            href={getMapsUrl(heroVenueMapsQuery)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors truncate"
+                          >
+                            Check live traffic
+                          </a>
+                        </div>
+                      )}
                     </>
                   );
                 })()}
@@ -5939,37 +6035,21 @@ function RunSheetContent({
                       </div>
 
                       {/* Drive Strip */}
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        {hasRealHotel ? (
-                          <>
-                            <span className="font-bold text-[#0F1E36] tabular-nums">
-                              {game.hotelTravelMin || 15} min drive
-                            </span>
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors"
-                            >
-                              Check live traffic
-                            </a>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-medium text-[#6B7280] truncate">
-                              Check live drive time from your location
-                            </span>
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#0F1E36] hover:underline shrink-0"
-                            >
-                              Open in Google Maps
-                            </a>
-                          </>
-                        )}
-                      </div>
+                      {hasRealHotel && (
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-[#0F1E36] tabular-nums">
+                            {game.hotelTravelMin || 15} min drive
+                          </span>
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors"
+                          >
+                            Check live traffic
+                          </a>
+                        </div>
+                      )}
 
                       {/* Clean Venue Card */}
                       <div className="mt-3 bg-[#F7F5F0] border border-[#E2DCD0] rounded-xl p-3.5">
@@ -6136,6 +6216,36 @@ function RunSheetContent({
 
         {activeTab === "fuel" && (
           <div key="fuel" className="space-y-3 animate-in fade-in-50 duration-200 ease-out">
+        {/* Dual Prominent Share Buttons */}
+        <div className="space-y-1.5 pt-1">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handlePassToMyTeam}
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Pass to my team</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWithAnotherSquad}
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Share with another Squad</span>
+            </button>
+          </div>
+          {quickShareToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {quickShareToast}
+            </div>
+          )}
+        </div>
         {/* =========================================================
             MEAL INFO SECTION (Dynamically Computed Timestamps)
         ========================================================= */}
@@ -6968,6 +7078,36 @@ function RunSheetContent({
           const hotelAlerts = alerts.filter(a => a.gameId === "hotel");
           return (
           <div key="travel" className="space-y-3 animate-in fade-in-50 duration-200 ease-out">
+        {/* Dual Prominent Share Buttons */}
+        <div className="space-y-1.5 pt-1">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handlePassToMyTeam}
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Pass to my team</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWithAnotherSquad}
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Share with another Squad</span>
+            </button>
+          </div>
+          {quickShareToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {quickShareToast}
+            </div>
+          )}
+        </div>
         {/* =========================================================
             ANY-CITY TRAVEL CORRIDOR & HIGHWAY PIT STOPS ENGINE
         ========================================================= */}
@@ -7767,6 +7907,26 @@ function RunSheetContent({
           </div>
         )}
       </main>
+
+      {/* Floating Quick-Shift Undo Toast */}
+      {shiftUndoToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm bg-[#0F1E36] text-white rounded-2xl px-4 py-2.5 shadow-lg border border-white/15 flex items-center justify-between gap-3 animate-in fade-in-50 slide-in-from-bottom-2 duration-150"
+        >
+          <span className="text-xs font-bold truncate">
+            Shifted {shiftUndoToast.gameLabel} by {shiftUndoToast.deltaLabel}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoQuickShift}
+            className="shrink-0 rounded-lg bg-[#D49A2A] hover:bg-[#C58B2A] text-[#0F1E36] text-xs font-black px-3 py-1 transition-colors cursor-pointer"
+          >
+            Undo
+          </button>
+        </div>
+      )}
 
       {/* Light editorial bottom navigation bar */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#DCE1E7] shadow-sm pb-[env(safe-area-inset-bottom)]">
