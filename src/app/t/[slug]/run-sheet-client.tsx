@@ -3171,7 +3171,7 @@ function RunSheetContent({
           : `${resolvedTeamName.replace(/\s*\(.*?\)\s*/g, "")} ${isAway ? "at" : "vs"} ${opponent}`,
         opponent,
         tipOffMinutes: tipMins,
-        court: eg.court || (isPlaceholder ? "Court TBD" : `Court ${idx + 1}`),
+        court: eg.court || (isPlaceholder ? "SURFACE TBD" : `Court ${idx + 1}`),
         venueName,
         venueAddress,
         city: gameCity,
@@ -5156,9 +5156,13 @@ function RunSheetContent({
           const heroJerseyShort =
             (nextGame.jerseyColor || "").replace(/\s*\((Home|Away)\)/i, "").trim() ||
             (isAwayHero ? "Dark" : "White");
-          const heroCourtLabel = /^(court|rink|field|pad|pitch|diamond|gym)\b/i.test(nextGame.court.trim())
-            ? nextGame.court.trim()
-            : `Court ${nextGame.court.trim()}`;
+          const heroCourtRaw = (nextGame.court || "").trim();
+          const heroCourtLabel =
+            !heroCourtRaw || /^(tbd|court\s*tbd|surface\s*tbd|pending)$/i.test(heroCourtRaw)
+              ? "SURFACE TBD"
+              : /^(court|rink|field|pad|pitch|diamond|gym|surface)\b/i.test(heroCourtRaw)
+                ? heroCourtRaw
+                : `Court ${heroCourtRaw}`;
           const heroVenueMapsQuery =
             [nextGame.venueName, nextGame.venueAddress, nextGame.city].filter(Boolean).join(", ") ||
             nextGame.venueAddress ||
@@ -5679,9 +5683,13 @@ function RunSheetContent({
             const cardJerseyShort =
               (game.jerseyColor || "").replace(/\s*\((Home|Away)\)/i, "").trim() ||
               (isAwayCard ? "Dark" : "White");
-            const cardCourtLabel = /^(court|rink|field|pad|pitch|diamond|gym)\b/i.test(game.court.trim())
-              ? game.court.trim()
-              : `Court ${game.court.trim()}`;
+            const cardCourtRaw = (game.court || "").trim();
+            const cardCourtLabel =
+              !cardCourtRaw || /^(tbd|court\s*tbd|surface\s*tbd|pending)$/i.test(cardCourtRaw)
+                ? "SURFACE TBD"
+                : /^(court|rink|field|pad|pitch|diamond|gym|surface)\b/i.test(cardCourtRaw)
+                  ? cardCourtRaw
+                  : `Court ${cardCourtRaw}`;
             const cardVenueMapsQuery =
               [game.venueName, game.venueAddress, resolvedGameCity].filter(Boolean).join(", ") ||
               game.venueAddress ||
@@ -6339,7 +6347,7 @@ function RunSheetContent({
                     ? "Updates once tip-offs drop"
                     : isLunch
                       ? hasSameDayBackToBack
-                        ? `Be at gym by ${formatTime(activeWindowEnd)}`
+                        ? `Arrive at venue by ${formatTime(activeWindowEnd)}`
                         : `Near ${overnightNextGame?.venueName || primarySatVenueLabel}`
                       : hasRealHotel
                         ? `Back at hotel by ${formatTime(activeWindowEnd)}`
@@ -6355,7 +6363,7 @@ function RunSheetContent({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-black tracking-tight uppercase text-[#0B192C] flex items-center gap-1.5">
-                    <Zap className="w-4 h-4 text-[#0B192C]" /> Fast Athlete Fuel Near Gym
+                    <Zap className="w-4 h-4 text-[#0B192C]" /> Fast Athlete Fuel Near Venue
                   </h4>
                   <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                     Near {primarySatVenueLabel} — quick wraps, smoothies, &amp; light carbs
@@ -6404,7 +6412,7 @@ function RunSheetContent({
                         rel="noreferrer"
                         className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                       >
-                        Coffee &amp; Drive-Thru Near Gym
+                        Coffee &amp; Drive-Thru Near Venue
                       </a>
                       <a
                         href={getGoogleMapsSearchUrl(`Quick lunch & wraps near ${primarySatVenueLabel} ${tournament.city || ""}`)}
@@ -6412,7 +6420,7 @@ function RunSheetContent({
                         rel="noreferrer"
                         className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                       >
-                        Quick Lunch Near Gym
+                        Quick Lunch Near Venue
                       </a>
                       <a
                         href={getGoogleMapsSearchUrl(`Team dinner & large group restaurants in ${tournament.city || primarySatVenueLabel}`)}
@@ -6736,7 +6744,7 @@ function RunSheetContent({
                         rel="noreferrer"
                         className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                       >
-                        Coffee &amp; Drive-Thru Near Gym
+                        Coffee &amp; Drive-Thru Near Venue
                       </a>
                       <a
                         href={getGoogleMapsSearchUrl(`Quick lunch near ${primarySatVenueLabel} ${tournament.city || ""}`)}
@@ -6744,7 +6752,7 @@ function RunSheetContent({
                         rel="noreferrer"
                         className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                       >
-                        Quick Lunch Near Gym
+                        Quick Lunch Near Venue
                       </a>
                       <a
                         href={getGoogleMapsSearchUrl(`Team dinner & large group restaurants in ${tournament.city || primarySatVenueLabel}`)}
@@ -6967,7 +6975,7 @@ function RunSheetContent({
               </div>
             </div>
             <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5">
-              Near Gym
+              Near Venue
             </span>
           </div>
 
@@ -7008,7 +7016,7 @@ function RunSheetContent({
                     rel="noreferrer"
                     className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                   >
-                    Coffee &amp; Drive-Thru Near Gym
+                    Coffee &amp; Drive-Thru Near Venue
                   </a>
                   <a
                     href={getGoogleMapsSearchUrl(`Quick lunch near ${primarySatVenueLabel} ${tournament.city || ""}`)}
@@ -7016,7 +7024,7 @@ function RunSheetContent({
                     rel="noreferrer"
                     className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
                   >
-                    Quick Lunch Near Gym
+                    Quick Lunch Near Venue
                   </a>
                   <a
                     href={getGoogleMapsSearchUrl(`Team dinner & large groups in ${tournament.city || primarySatVenueLabel}`)}
