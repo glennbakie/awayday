@@ -4135,7 +4135,7 @@ function RunSheetContent({
 
   const handleShareWithAnotherSquad = async () => {
     if (typeof window === "undefined") return;
-    const homeUrl = window.location.origin;
+    const homeUrl = `${window.location.origin}/?new=1`;
     const pitchCopy =
       "Check out AwayDay — we use it to organize our tournament schedules, gym directions, and food stops in one mobile link.";
     try {

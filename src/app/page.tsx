@@ -18,6 +18,12 @@ export default function HomePage() {
 
   useEffect(() => {
     try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("new") === "1") {
+        router.replace("/claim");
+        return;
+      }
+
       const rawSheets = localStorage.getItem("awayday_saved_sheets");
       if (rawSheets) {
         const parsed = JSON.parse(rawSheets);
