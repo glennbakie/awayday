@@ -61,7 +61,8 @@ import {
   Loader2,
   FileText,
   Share2,
-  Trash2
+  Trash2,
+  Smartphone
 } from "lucide-react";
 
 interface VenueAlert {
@@ -392,6 +393,10 @@ function RunSheetContent({
   const [isManagerToolsOpen, setIsManagerToolsOpen] = useState<boolean>(
     () => searchParams.get("openTools") === "true"
   );
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(false);
+  const [showInstallGuideModal, setShowInstallGuideModal] = useState<boolean>(false);
+  const [isIosChrome, setIsIosChrome] = useState<boolean>(false);
   const [selectedVaultTournament, setSelectedVaultTournament] = useState<VaultTournament | null>(null);
   const [showPassModal, setShowPassModal] = useState<boolean>(false);
   const [passCopied, setPassCopied] = useState<boolean>(false);
@@ -496,6 +501,48 @@ function RunSheetContent({
       }
     }
   }, [slug]);
+
+  // PWA Install Prompt & Standalone Detection
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (window.navigator as any).standalone === true;
+    setIsStandalonePwa(Boolean(standalone));
+    setIsIosChrome(/CriOS/i.test(window.navigator.userAgent || ""));
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setIsStandalonePwa(true);
+      setShowInstallGuideModal(false);
+    };
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  const handleAddToHomeScreen = async () => {
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice?.outcome === "accepted") {
+          setDeferredInstallPrompt(null);
+        }
+      } catch {
+        setShowInstallGuideModal(true);
+      }
+      return;
+    }
+    setShowInstallGuideModal(true);
+  };
 
   // Load saved squads from localStorage on mount
   useEffect(() => {
@@ -4544,6 +4591,16 @@ function RunSheetContent({
                           </>
                         )}
                       </button>
+                      {!isStandalonePwa && (
+                        <button
+                          type="button"
+                          onClick={handleAddToHomeScreen}
+                          className="w-full min-h-[38px] mt-1.5 rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Add to Home Screen</span>
+                        </button>
+                      )}
                       {!isDemoSlug && (
                         <button
                           type="button"
@@ -7484,16 +7541,29 @@ function RunSheetContent({
           );
         })()}
 
-        {/* Bottom Utility Strip: Share with Teammate (read-only /t/[slug] link) */}
+        {/* Bottom Utility Strip: Share with Teammate & Add to Home Screen */}
         <div className="mt-4 flex flex-col items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleShareToSquad}
-            className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-white hover:bg-[#F7F6F2] border border-[#DCE1E7] text-[#0B192C] text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-            aria-label="Share this run-sheet with a teammate"
-          >
-            <span>📤 Share with Teammate</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleShareToSquad}
+              className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-white hover:bg-[#F7F6F2] border border-[#DCE1E7] text-[#0B192C] text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+              aria-label="Share this run-sheet with a teammate"
+            >
+              <span>📤 Share with Teammate</span>
+            </button>
+            {!isStandalonePwa && (
+              <button
+                type="button"
+                onClick={handleAddToHomeScreen}
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-[#0F1E36] hover:bg-[#1A365D] border border-[#0F1E36] text-white text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+                aria-label="Add AwayDay to Home Screen"
+              >
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Add to Home Screen</span>
+              </button>
+            )}
+          </div>
           {broadcastCopyToast && !isManagerToolsOpen && (
             <div
               role="status"
@@ -7515,6 +7585,80 @@ function RunSheetContent({
             <span>AwayDay • Your Team&apos;s Travel Planner</span>
           </a>
         </footer>
+
+        {/* Smart iOS / Mobile Add to Home Screen Guide Modal */}
+        {showInstallGuideModal && (
+          <div
+            className="fixed inset-0 z-50 bg-[#0B192C]/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in-50 duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="install-guide-title"
+            onClick={() => setShowInstallGuideModal(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl border-t sm:border border-[#CFC7B8] p-5 space-y-4 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#0F1E36] text-white flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 id="install-guide-title" className="text-sm font-black text-[#0F1E36]">
+                      Add AwayDay to Home Screen
+                    </h3>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      {isIosChrome ? "iOS Chrome Quick Guide" : "iOS Safari Quick Guide"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallGuideModal(false)}
+                  aria-label="Close Add to Home Screen guide"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#0F1E36] hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-start gap-3 p-3 rounded-2xl bg-[#F7F6F2] border border-[#E6E0D6]">
+                  <span className="w-6 h-6 rounded-full bg-[#0F1E36] text-white text-xs font-black flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <div className="text-xs font-bold text-[#0F1E36] leading-snug pt-0.5">
+                    {isIosChrome
+                      ? "Tap the Share icon (top-right next to the address bar)"
+                      : "Tap the Share icon (bottom toolbar)"}
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 p-3 rounded-2xl bg-[#F7F6F2] border border-[#E6E0D6]">
+                  <span className="w-6 h-6 rounded-full bg-[#0F1E36] text-white text-xs font-black flex items-center justify-center shrink-0">
+                    2
+                  </span>
+                  <div className="text-xs font-bold text-[#0F1E36] leading-snug pt-0.5">
+                    Scroll down and tap &ldquo;Add to Home Screen&rdquo;
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 font-medium italic text-center">
+                Opens full-screen like an app with all your team&apos;s run-sheets saved.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setShowInstallGuideModal(false)}
+                className="w-full min-h-[42px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        )}
       </main>
 
       {/* Light editorial bottom navigation bar */}
