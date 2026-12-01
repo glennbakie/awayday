@@ -402,7 +402,7 @@ function ClaimPageContent() {
               opponent: "Game 1 - TBD (Tip-Off Pending)",
               tipOffMinutes: 600,
               court: "TBD",
-              venueName: `${resolvedCity.split(",")[0].trim()} Area Gym (TBD)`,
+              venueName: `${resolvedCity.split(",")[0].trim()} Area Venue (TBD)`,
               venueAddress: resolvedCity,
               city: resolvedCity,
               warmupBufferMin: 30,
@@ -420,7 +420,7 @@ function ClaimPageContent() {
               opponent: "Game 2 - TBD",
               tipOffMinutes: 780,
               court: "TBD",
-              venueName: `${resolvedCity.split(",")[0].trim()} Area Gym (TBD)`,
+              venueName: `${resolvedCity.split(",")[0].trim()} Area Venue (TBD)`,
               venueAddress: resolvedCity,
               city: resolvedCity,
               warmupBufferMin: 30,
@@ -592,7 +592,7 @@ function ClaimPageContent() {
           </h1>
 
           <p className="text-xs sm:text-sm font-semibold text-[#5C6B7B] leading-relaxed">
-            Organize tournament schedules, arrival times, gym directions, and food stops in one mobile link. No app store downloads.
+            Organize tournament schedules, arrival times, venue directions, and food stops in one mobile link. No app store downloads.
           </p>
         </section>
 
@@ -604,7 +604,7 @@ function ClaimPageContent() {
                 Set Up Your Weekend Run-Sheet
               </h2>
               <p className="text-xs font-semibold text-[#5C6B7B] mt-1 leading-relaxed">
-                Upload your tournament schedule, bracket screenshot, PDF, or paste raw schedule text. We&apos;ll extract your games, courts, and locations automatically.
+                Upload your tournament schedule, bracket screenshot, PDF, or paste raw schedule text. We&apos;ll extract your games, surfaces, and venues automatically.
               </p>
             </div>
 
@@ -773,7 +773,7 @@ function ClaimPageContent() {
               >
                 <Loader2 className="w-5 h-5 text-[#0F2942] animate-spin shrink-0" aria-hidden="true" />
                 <span className="text-xs font-extrabold text-[#0B192C]">
-                  Reading game schedule, courts, and locations...
+                  Reading game schedule, surfaces, and venues...
                 </span>
               </div>
             )}
