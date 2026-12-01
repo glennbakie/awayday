@@ -285,13 +285,15 @@ export async function POST(req: NextRequest) {
 
     let lastGeminiError: string | null = null;
 
+    const isBusyOrRateLimitedError = (rawErr: string | null): boolean =>
+      /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|high demand|quota|rate limit|timeout|aborted/i.test(
+        String(rawErr || "")
+      );
+
     const formatFriendlyVisionError = (rawErr: string | null): string => {
       const msg = String(rawErr || "");
-      if (/503|UNAVAILABLE|high demand/i.test(msg)) {
-        return "Our AI schedule reader is temporarily busy due to high demand. Please tap Extract Schedule again in a few seconds.";
-      }
-      if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
-        return "AI extraction rate limit reached. Please wait a few seconds and try again.";
+      if (isBusyOrRateLimitedError(msg)) {
+        return "The schedule scanner is temporarily busy. Please wait 30 seconds and try again.";
       }
       if (/401|403|PERMISSION_DENIED|API key/i.test(msg)) {
         return "AI vision service authentication failed. Please check the configured API key.";
@@ -319,19 +321,27 @@ export async function POST(req: NextRequest) {
             },
           })),
       ];
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openAiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          response_format: { type: "json_object" },
-          max_tokens: 4096,
-          messages: [{ role: "user", content }],
-        }),
-      });
+      const openAiController = new AbortController();
+      const openAiTimer = setTimeout(() => openAiController.abort(), 25000);
+      let res: Response;
+      try {
+        res = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          signal: openAiController.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openAiKey}`,
+          },
+          body: JSON.stringify({
+            model: "gpt-4o-mini",
+            response_format: { type: "json_object" },
+            max_tokens: 4096,
+            messages: [{ role: "user", content }],
+          }),
+        });
+      } finally {
+        clearTimeout(openAiTimer);
+      }
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         throw new Error(`OpenAI fallback failed (${res.status}): ${errText.slice(0, 200)}`);
@@ -363,19 +373,27 @@ export async function POST(req: NextRequest) {
           text: `${systemInstruction}\n\n${batchPrompt}\n\nReturn ONLY raw JSON (no markdown fences) matching { success: boolean, schedulePending: boolean, tournamentName?: string, teamName?: string, city?: string, dates?: string, hotel?: { name?: string, address?: string, rate?: string, breakfastHours?: string, checkoutTime?: string }, games: Array<{ day, dateStr, tipOff, arrivalCall, court, venueName, venueAddress?, opponent, jerseyColor, telemetryTag?, isPlaceholder? }> }.`,
         },
       ];
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": anthropicKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: "claude-3-5-sonnet-latest",
-          max_tokens: 4096,
-          messages: [{ role: "user", content }],
-        }),
-      });
+      const anthropicController = new AbortController();
+      const anthropicTimer = setTimeout(() => anthropicController.abort(), 25000);
+      let res: Response;
+      try {
+        res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          signal: anthropicController.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": anthropicKey,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: "claude-3-5-sonnet-latest",
+            max_tokens: 4096,
+            messages: [{ role: "user", content }],
+          }),
+        });
+      } finally {
+        clearTimeout(anthropicTimer);
+      }
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         throw new Error(`Anthropic fallback failed (${res.status}): ${errText.slice(0, 200)}`);
@@ -402,36 +420,51 @@ export async function POST(req: NextRequest) {
       let sawTransient = false;
 
       const tryModel = async (candidateKey: string, modelName: string) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25000);
         try {
           const ai = new GoogleGenAI({ apiKey: candidateKey });
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: batchPrompt }, ...batchParts],
-              },
-            ],
-            config: {
-              systemInstruction,
-              maxOutputTokens: 8192,
-              responseMimeType: "application/json",
-              responseSchema,
-            },
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            controller.signal.addEventListener(
+              "abort",
+              () => reject(new Error("Gemini Vision request timeout after 25000ms")),
+              { once: true }
+            );
           });
+          const response = await Promise.race([
+            ai.models.generateContent({
+              model: modelName,
+              contents: [
+                {
+                  role: "user",
+                  parts: [{ text: batchPrompt }, ...batchParts],
+                },
+              ],
+              config: {
+                abortSignal: controller.signal,
+                systemInstruction,
+                maxOutputTokens: 8192,
+                responseMimeType: "application/json",
+                responseSchema,
+              },
+            }),
+            timeoutPromise,
+          ]);
 
           if (response.text) {
             return JSON.parse(response.text) as ParsedSchedulePayload;
           }
         } catch (innerErr: any) {
           const errMsg = innerErr?.message || String(innerErr);
-          if (/503|429|500|UNAVAILABLE|high demand/i.test(errMsg)) {
+          if (/503|429|500|UNAVAILABLE|high demand|timeout|aborted/i.test(errMsg)) {
             sawTransient = true;
           }
           if (!lastGeminiError || !/PERMISSION_DENIED.*Permission denied on the service/i.test(errMsg)) {
             lastGeminiError = errMsg;
           }
           console.warn(`Gemini ${modelName} attempt failed, failing over:`, errMsg.slice(0, 180));
+        } finally {
+          clearTimeout(timeoutId);
         }
         return null;
       };
@@ -472,13 +505,14 @@ export async function POST(req: NextRequest) {
       (r): r is ParsedSchedulePayload => Boolean(r)
     );
 
-    if (inlineParts.length > 0 && batchResults.length === 0) {
+    if (inlineParts.length > 0 && batchResults.length === 0 && !rawText) {
+      const status = isBusyOrRateLimitedError(lastGeminiError) ? 429 : 502;
       return NextResponse.json(
         {
           success: false,
           error: formatFriendlyVisionError(lastGeminiError),
         },
-        { status: 502 }
+        { status }
       );
     }
 
