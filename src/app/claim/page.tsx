@@ -587,12 +587,12 @@ function ClaimPageContent() {
 
           <h1 className="text-2xl font-black text-[#0B192C] tracking-tight leading-tight">
             {formattedTeamName !== "AwayDay"
-              ? `Free for ${formattedTeamName} teams this season.`
-              : "Free for your team this season."}
+              ? `Build a live run-sheet for ${formattedTeamName}.`
+              : "Build your team\u2019s tournament run-sheet."}
           </h1>
 
           <p className="text-xs sm:text-sm font-semibold text-[#5C6B7B] leading-relaxed">
-            Built for the coaches, managers, and families hitting the road for away tournaments. No credit card, no app store downloads.
+            Organize tournament schedules, arrival times, gym directions, and food stops in one mobile link. No app store downloads.
           </p>
         </section>
 

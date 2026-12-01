@@ -4097,7 +4097,7 @@ function RunSheetContent({
     slug ||
     "test-team";
   const shareUrl = `https://awayday-omega.vercel.app/claim?ref=${encodeURIComponent(teamReferralSlug)}`;
-  const shareText = `Hey! Saw another team using this mobile run-sheet called AwayDay—it tracks arrival buffers, court delays, and food spots between games so parents stay on time. They gave us a free pass for our next two tournaments: ${shareUrl}`;
+  const shareText = `Check out AwayDay — we use it to organize our tournament schedules, arrival times, gym directions, and food stops in one mobile link: ${shareUrl}`;
 
   const [broadcastCopyToast, setBroadcastCopyToast] = useState<string | null>(null);
   const [quickShareToast, setQuickShareToast] = useState<string | null>(null);
@@ -4137,7 +4137,7 @@ function RunSheetContent({
     if (typeof window === "undefined") return;
     const homeUrl = `${window.location.origin}/?new=1`;
     const pitchCopy =
-      "Check out AwayDay — we use it to organize our tournament schedules, gym directions, and food stops in one mobile link.";
+      "Check out AwayDay — we use it to organize our tournament schedules, arrival times, gym directions, and food stops in one mobile link:";
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share({
@@ -8878,12 +8878,12 @@ function RunSheetContent({
           </div>
 
           <p className="text-xs font-semibold text-[#1D2935] leading-relaxed">
-            We know how much work goes into away weekends. AwayDay handles the court shifts, gym buffers, and team timing—your club&apos;s first two tournaments are on us.
+            We know how much work goes into away weekends. AwayDay organizes schedules, arrival times, gym directions, and food stops in one mobile link.
           </p>
 
           <div className="bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] rounded-2xl p-3 text-center">
             <span className="text-[11px] font-black text-[#0B192C] tracking-wide uppercase block">
-              FIRST 2 TOURNAMENTS ON US — No credit card required. Works directly in your mobile browser.
+              READY IN 30 SECONDS — Works directly in your mobile browser. No app store downloads.
             </span>
           </div>
 
@@ -8939,7 +8939,7 @@ function RunSheetContent({
               ) : (
                 <>
                   <Share2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Share Free Pass with Another Team</span>
+                  <span>Share AwayDay with Another Team</span>
                 </>
               )}
             </button>
