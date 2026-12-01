@@ -889,62 +889,80 @@ function RunSheetContent({
       : []
   );
 
-  const [alerts, setAlerts] = useState<VenueAlert[]>([
-    {
-      id: "a1",
-      gameId: "g1",
-      type: "note",
-      title: "Pre-Game Arrival Call: 3:15 PM",
-      content: "Arrive 30 mins before tip-off at St. Thomas Aquinas (Court 2) in White (Home) jerseys.",
-      author: "Team Manager",
-      upvotes: 6
-    },
-    {
-      id: "a2",
-      gameId: "g2",
-      type: "concessions",
-      title: "1h 30m On-Site Turnaround",
-      content: "Both Saturday games are on Court 2. Pack recovery snacks, electrolytes, and switch to Black (Away) jerseys.",
-      author: "Team Manager",
-      upvotes: 8
-    },
-    {
-      id: "a3",
-      gameId: "g3",
-      type: "parking",
-      title: "Notre Dame CSS Border Crossing (~15m)",
-      content: "Right across the Oakville/Burlington border at 2333 Headon Forest Dr. Arrival call is 10:15 AM (30m before tip) on Court 1.",
-      author: "Team Manager",
-      upvotes: 5
-    },
-    {
-      id: "a4",
-      gameId: "g4",
-      type: "concessions",
-      title: "2h 45m Athlete Lunch Slot Before Finale",
-      content: "Prime recovery and lunch window after the 10:45 AM game before the 2:30 PM Session Finale vs Kingston Impact.",
-      author: "Team Manager",
-      upvotes: 7
-    },
-    {
-      id: "h1",
-      gameId: "hotel",
-      type: "concessions",
-      title: "Early Grab-and-Go Breakfast",
-      content: "Fairfield breakfast starts early; quick grab-and-go before Sunday morning tip-off.",
-      author: "Ottawa Elite Block",
-      upvotes: 9
-    },
-    {
-      id: "h2",
-      gameId: "hotel",
-      type: "parking",
-      title: "Surface Parking & Highway Access",
-      content: "Free surface parking on-site with easy access to QEW/403.",
-      author: "Ottawa Elite Block",
-      upvotes: 7
+  const DEMO_ALERT_IDS = new Set(["a1", "a2", "a3", "a4", "h1", "h2"]);
+  const [alerts, setAlerts] = useState<VenueAlert[]>(() =>
+    isDemoSlug
+      ? [
+          {
+            id: "a1",
+            gameId: "g1",
+            type: "note",
+            title: "Pre-Game Arrival Call: 3:15 PM",
+            content: "Arrive 30 mins before tip-off at St. Thomas Aquinas (Court 2) in White (Home) jerseys.",
+            author: "Team Manager",
+            upvotes: 6
+          },
+          {
+            id: "a2",
+            gameId: "g2",
+            type: "concessions",
+            title: "1h 30m On-Site Turnaround",
+            content: "Both Saturday games are on Court 2. Pack recovery snacks, electrolytes, and switch to Black (Away) jerseys.",
+            author: "Team Manager",
+            upvotes: 8
+          },
+          {
+            id: "a3",
+            gameId: "g3",
+            type: "parking",
+            title: "Notre Dame CSS Border Crossing (~15m)",
+            content: "Right across the Oakville/Burlington border at 2333 Headon Forest Dr. Arrival call is 10:15 AM (30m before tip) on Court 1.",
+            author: "Team Manager",
+            upvotes: 5
+          },
+          {
+            id: "a4",
+            gameId: "g4",
+            type: "concessions",
+            title: "2h 45m Athlete Lunch Slot Before Finale",
+            content: "Prime recovery and lunch window after the 10:45 AM game before the 2:30 PM Session Finale vs Kingston Impact.",
+            author: "Team Manager",
+            upvotes: 7
+          },
+          {
+            id: "h1",
+            gameId: "hotel",
+            type: "concessions",
+            title: "Early Grab-and-Go Breakfast",
+            content: "Fairfield breakfast starts early; quick grab-and-go before Sunday morning tip-off.",
+            author: "Ottawa Elite Block",
+            upvotes: 9
+          },
+          {
+            id: "h2",
+            gameId: "hotel",
+            type: "parking",
+            title: "Surface Parking & Highway Access",
+            content: "Free surface parking on-site with easy access to QEW/403.",
+            author: "Ottawa Elite Block",
+            upvotes: 7
+          }
+        ]
+      : []
+  );
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !slug) return;
+    try {
+      const rawRead = window.localStorage.getItem(`awayday_read_notifications_${slug}`);
+      const parsed = rawRead ? JSON.parse(rawRead) : [];
+      setReadNotificationIds(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch {
+      setReadNotificationIds([]);
     }
-  ]);
+  }, [slug]);
 
   const [activeModalGameId, setActiveModalGameId] = useState<string | null>(null);
   const [tipCategory, setTipCategory] = useState<"parking" | "gate" | "concessions" | "note">("parking");
@@ -1151,7 +1169,10 @@ function RunSheetContent({
             setGames(sortGamesChronologically(parsedCache.games));
           }
           if (Array.isArray(parsedCache.alerts) && parsedCache.alerts.length > 0) {
-            setAlerts(parsedCache.alerts);
+            const scopedAlerts = isDemoSlug
+              ? parsedCache.alerts
+              : parsedCache.alerts.filter((a: any) => a?.id && !DEMO_ALERT_IDS.has(a.id));
+            setAlerts(scopedAlerts);
           }
           const existingUserVote = window.localStorage.getItem(storageVotedOptionKey);
           const isStaleMockVotes = (arr: any[]) =>
@@ -3984,6 +4005,31 @@ function RunSheetContent({
     }
   );
 
+  const activeTournamentAlerts = alerts.filter((a) => {
+    if (!a?.id) return false;
+    if (!isDemoSlug && DEMO_ALERT_IDS.has(a.id)) return false;
+    return true;
+  });
+  const unreadNotificationsCount = activeTournamentAlerts.filter(
+    (a) => !readNotificationIds.includes(a.id)
+  ).length;
+
+  const markAllNotificationsRead = useCallback(() => {
+    if (!slug) return;
+    const nextIds = Array.from(
+      new Set([...readNotificationIds, ...activeTournamentAlerts.map((a) => a.id)])
+    );
+    setReadNotificationIds(nextIds);
+    try {
+      window.localStorage.setItem(
+        `awayday_read_notifications_${slug}`,
+        JSON.stringify(nextIds)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [slug, readNotificationIds, activeTournamentAlerts]);
+
   const syncPillMeta =
     syncStatus === "connecting"
       ? {
@@ -4135,29 +4181,90 @@ function RunSheetContent({
               <button
                 type="button"
                 aria-label="Notifications and hub tips"
+                aria-expanded={isNotificationsOpen}
                 onClick={() => {
-                  const nextIdx = games.findIndex((g) => !isGameElapsedByClock(g, nowMs));
-                  const activeGame = nextIdx >= 0 ? games[nextIdx] : undefined;
-                  if (activeGame) {
-                    setHeroTipsManualState((prev) => ({ ...prev, [activeGame.id]: true }));
-                  }
-                  if (activeTab !== "schedule") {
-                    setActiveTab("schedule");
-                  }
-                  window.setTimeout(() => {
-                    const tipsEl = document.getElementById("section-hub-tips") || document.getElementById("section-games");
-                    tipsEl?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }, 60);
+                  setIsNotificationsOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      markAllNotificationsRead();
+                    }
+                    return next;
+                  });
                 }}
                 className="w-8 h-8 rounded-full bg-white border border-[#E9E5DE] shadow-xs flex items-center justify-center relative text-[#1D2935] cursor-pointer hover:bg-slate-50 transition-colors shrink-0"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
-                {alerts.length > 0 && (
+                {unreadNotificationsCount > 0 && (
                   <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#C2A26F]" />
                 )}
               </button>
             </div>
           </div>
+
+          {isNotificationsOpen && (
+            <div className="w-full mt-2 bg-white border border-[#CFC7B8] rounded-2xl p-3 shadow-md space-y-2 animate-in fade-in-50 slide-in-from-top-1 duration-150">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#0F1E36]">
+                  Notifications ({activeTournamentAlerts.length})
+                </span>
+                <div className="flex items-center gap-2">
+                  {unreadNotificationsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllNotificationsRead}
+                      className="text-[11px] font-bold text-[#0F1E36] hover:underline cursor-pointer"
+                    >
+                      Mark all as read
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsNotificationsOpen(false)}
+                    aria-label="Close notifications"
+                    className="p-1 rounded-lg text-slate-400 hover:text-[#0F1E36] hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              {activeTournamentAlerts.length === 0 ? (
+                <p className="text-xs text-slate-500 font-medium py-2 text-center">
+                  No new updates for this tournament yet.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {activeTournamentAlerts.map((alert) => (
+                    <button
+                      key={alert.id}
+                      type="button"
+                      onClick={() => {
+                        setIsNotificationsOpen(false);
+                        if (activeTab !== "schedule") {
+                          setActiveTab("schedule");
+                        }
+                        window.setTimeout(() => {
+                          const el =
+                            document.getElementById(`game-card-${alert.gameId}`) ||
+                            document.getElementById("section-hub-tips") ||
+                            document.getElementById("section-games");
+                          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        }, 60);
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl bg-[#F7F6F2] hover:bg-[#EFEFEA] border border-[#E6E0D6] transition-colors cursor-pointer"
+                    >
+                      <div className="text-xs font-bold text-[#0F1E36]">{alert.title}</div>
+                      <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                        {alert.content}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-semibold mt-1">
+                        {alert.author}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Second Row: Full-Width "Pass to another squad" Action Bar */}
           <div className="w-full pt-2 pb-0.5">
