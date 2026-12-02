@@ -2123,6 +2123,10 @@ function RunSheetContent({
       if (!v?.slug || v.slug === "test-team" || deletedSlugsOnRender.has(v.slug) || archivedSlugsSet.has(v.slug)) {
         continue;
       }
+      // In read-only parent view, only show sheets the parent actually visited/saved (never inject unvisited cloud/demo sheets)
+      if (!isAdmin && !savedBySlug.has(v.slug) && v.slug !== slug) {
+        continue;
+      }
       const saved = savedBySlug.get(v.slug);
       candidates.push({
         ...v,
