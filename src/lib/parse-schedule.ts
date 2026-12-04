@@ -253,7 +253,15 @@ export function normalizeTimeKey(tipOff?: string): string {
 
 function isTbdField(val?: string): boolean {
   const v = (val || "").trim();
-  return !v || /^(tbd|unknown|n\/a|pending)$/i.test(v);
+  return (
+    !v ||
+    /^(tbd|unknown|n\/a|pending)$/i.test(v) ||
+    /\btbd\b|seeded\s+from\s+pool|tip-?off\s+pending|elimination\s+round/i.test(v)
+  );
+}
+
+function isPlaceholderTelemetry(val?: string): boolean {
+  return /^(seeding\s*tbd|tip-?off\s*pending)$/i.test((val || "").trim());
 }
 
 function pickPreferredString(a?: string, b?: string, preferIncoming = false): string | undefined {
@@ -272,6 +280,14 @@ function mergeTwoGames<T extends MergeableGame>(
   incoming: T,
   preferIncoming = false
 ): T {
+  const resolvedIsPlaceholder = Boolean(existing.isPlaceholder && incoming.isPlaceholder);
+  const rawTelemetryTag = preferIncoming
+    ? incoming.telemetryTag || existing.telemetryTag
+    : existing.telemetryTag || incoming.telemetryTag;
+  const rawTelemetryFlag = preferIncoming
+    ? incoming.telemetryFlag || existing.telemetryFlag
+    : existing.telemetryFlag || incoming.telemetryFlag;
+
   return {
     ...existing,
     ...(preferIncoming ? incoming : {}),
@@ -290,10 +306,15 @@ function mergeTwoGames<T extends MergeableGame>(
     city: pickPreferredString(existing.city, incoming.city, preferIncoming),
     opponent: pickPreferredString(existing.opponent, incoming.opponent, preferIncoming),
     jerseyColor: pickPreferredString(existing.jerseyColor, incoming.jerseyColor, preferIncoming),
-    telemetryTag: preferIncoming
-      ? incoming.telemetryTag || existing.telemetryTag
-      : existing.telemetryTag || incoming.telemetryTag,
-    isPlaceholder: Boolean(existing.isPlaceholder && incoming.isPlaceholder),
+    telemetryTag:
+      !resolvedIsPlaceholder && isPlaceholderTelemetry(rawTelemetryTag)
+        ? undefined
+        : rawTelemetryTag,
+    telemetryFlag:
+      !resolvedIsPlaceholder && isPlaceholderTelemetry(rawTelemetryFlag)
+        ? undefined
+        : rawTelemetryFlag,
+    isPlaceholder: resolvedIsPlaceholder,
   };
 }
 
@@ -333,7 +354,7 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
   // Track named-game time slots (date + startTime) for time-slot collision checks
   const namedTimeSlots = new Set<string>();
   for (const g of filtered) {
-    if (!isUnknownOrTbdOpponent(g.opponent)) {
+    if (!g.isPlaceholder && !isUnknownOrTbdOpponent(g.opponent)) {
       const slot = `${normalizeDateKey(g.dateStr, g.dayLabel || g.day)}|${normalizeTimeKey(
         g.tipOff || (typeof g.tipOffMinutes === "number" ? String(g.tipOffMinutes) : "")
       )}`;
@@ -345,6 +366,7 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
   const orderedKeys: string[] = [];
   const keyByGameNumber = new Map<number, string>();
   const keyByTimeSlot = new Map<string, string>();
+  const placeholderKeysByDate = new Map<string, string[]>();
 
   for (const g of filtered) {
     const dateKey = normalizeDateKey(g.dateStr, g.dayLabel || g.day);
@@ -354,9 +376,10 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
         : normalizeTimeKey(g.tipOff);
     const oppKey = normalizeOpponentName(g.opponent);
     const slotKey = `${dateKey}|${timeKey}`;
+    const isIncomingPlaceholder = Boolean(g.isPlaceholder) || isUnknownOrTbdOpponent(g.opponent);
 
-    // Discard generic TBD entry if a named game exists at that exact date + startTime
-    if (isUnknownOrTbdOpponent(g.opponent) && namedTimeSlots.has(slotKey) && !preferIncoming) {
+    // Discard generic or playoff TBD entry if a named game exists at that exact date + startTime
+    if (isIncomingPlaceholder && namedTimeSlots.has(slotKey) && !preferIncoming) {
       continue;
     }
 
@@ -369,10 +392,28 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
     let matchedKey: string | undefined = byKey.has(dedupeKey) ? dedupeKey : undefined;
 
     if (!matchedKey && preferIncoming) {
-      if (typeof g.gameNumber === "number" && keyByGameNumber.has(g.gameNumber) && isUnknownOrTbdOpponent(g.opponent)) {
+      if (typeof g.gameNumber === "number" && keyByGameNumber.has(g.gameNumber) && isIncomingPlaceholder) {
         matchedKey = keyByGameNumber.get(g.gameNumber);
-      } else if (isUnknownOrTbdOpponent(g.opponent) && keyByTimeSlot.has(slotKey)) {
+      } else if (isIncomingPlaceholder && keyByTimeSlot.has(slotKey)) {
         matchedKey = keyByTimeSlot.get(slotKey);
+      } else if (!isIncomingPlaceholder) {
+        // Confirmed incoming game: replace an existing placeholder at the same slot, gameNumber, or same calendar day
+        const slotExistingKey = keyByTimeSlot.get(slotKey);
+        if (slotExistingKey && byKey.get(slotExistingKey)?.isPlaceholder) {
+          matchedKey = slotExistingKey;
+        } else if (
+          typeof g.gameNumber === "number" &&
+          keyByGameNumber.has(g.gameNumber) &&
+          byKey.get(keyByGameNumber.get(g.gameNumber)!)?.isPlaceholder
+        ) {
+          matchedKey = keyByGameNumber.get(g.gameNumber);
+        } else {
+          const sameDayPlaceholders = placeholderKeysByDate.get(dateKey) || [];
+          const replaceableKey = sameDayPlaceholders.find((pk) => byKey.get(pk)?.isPlaceholder);
+          if (replaceableKey) {
+            matchedKey = replaceableKey;
+          }
+        }
       }
     }
 
@@ -381,6 +422,11 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
     } else {
       byKey.set(dedupeKey, g);
       orderedKeys.push(dedupeKey);
+      if (isIncomingPlaceholder && dateKey) {
+        const list = placeholderKeysByDate.get(dateKey) || [];
+        list.push(dedupeKey);
+        placeholderKeysByDate.set(dateKey, list);
+      }
       if (typeof g.gameNumber === "number") {
         keyByGameNumber.set(g.gameNumber, dedupeKey);
       }
