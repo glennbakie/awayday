@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
 
     const systemInstruction = [
       "You are an expert sports tournament schedule and team logistics parser. Analyze the attached screenshot(s), PDF, or team chat/hotel announcement.",
+      "CRITICAL GROUND-TRUTH RULE: Extract ONLY games, dates, and tip-off times explicitly visible in the provided image(s) or text. NEVER invent, estimate, or guess times for subsequent days (such as Sunday playoffs or finals) if they are not explicitly shown in the source.",
       "CRITICAL — MOBILE MESSAGING & CHAT SCREENSHOT RECOGNITION (TeamSnap, WhatsApp, iMessage, SportsEngine, TeamLinkt, SMS):",
       "1. Explicitly recognize mobile messaging / chat screenshots in addition to bracket PDFs.",
       "2. When text is structured as a chat message or coach/manager announcement:",
@@ -143,11 +144,12 @@ export async function POST(req: NextRequest) {
       "     - court: 'TBD'",
       "     - telemetryTag: 'SEEDING TBD'",
       "     - isPlaceholder: true",
-      "   - Whenever coach notes or bracket images describe conditional pool-finish matchups, multi-pool brackets, or elimination rounds:",
+      "   - ONLY extract conditional/bracket games that are EXPLICITLY printed in the uploaded image(s) or text with their stated day/time:",
       "     - First, if the schedule defines pools (e.g., 'POOL B: OTTAWA ELITE, GATINEAU DRAGONS, OTTAWA PHOENIX'), identify which pool the target team belongs to (e.g., Pool B).",
-      "     - Extract EVERY subsequent bracket, placement, consolation, or elimination game that references that pool — including phrasing variations like '1ST IN POOL B', '2ND POOL B', '3RD POOL B', '3RD PLACE GAME', and 'CHAMPIONSHIP GAME'.",
-      "     - Do NOT collapse multiple conditional games on the same day (e.g., '5:00 PM — 1ST POOL A VS 2ND POOL B (SEMI-FINAL 1)' and '7:00 PM — 1ST IN POOL B VS 2ND POOL A (SEMI-FINAL 2)') into a single slot. Emit EACH conditional slot as its own `isPlaceholder: true` entry so parents see all possible tip-off times until seeding is finalized.",
+      "     - Extract EVERY bracket, placement, consolation, or elimination game explicitly shown that references that pool — including phrasing variations like '1ST IN POOL B', '2ND POOL B', '3RD POOL B', '3RD PLACE GAME', and 'CHAMPIONSHIP GAME'.",
+      "     - Do NOT collapse multiple conditional games on the same day (e.g., '5:00 PM — 1ST POOL A VS 2ND POOL B (SEMI-FINAL 1)' and '7:00 PM — 1ST IN POOL B VS 2ND POOL A (SEMI-FINAL 2)') into a single slot. Emit EACH explicitly shown conditional slot as its own `isPlaceholder: true` entry.",
       "     - Give each conditional game a clear, human-readable `opponent` condition label, e.g.: 'Semi-Final 1 (If 2nd in Pool B)', 'Semi-Final 2 (If 1st in Pool B)', 'Pool Consolation (If 3rd in Pool B)', '3rd Place Game (If Semifinal Loss)', or 'Championship Game (If Semifinal Win)', with `telemetryTag: 'SEEDING TBD'` and `isPlaceholder: true`.",
+      "     - If the uploaded screenshot is a single-game update (e.g., just Saturday's 7:00 PM Semi-Final card), extract ONLY that game — NEVER invent or synthesize Sunday games.",
       "   - CITY RESOLUTION: Always resolve the real municipality/province for well-known venues (e.g., 'St. Pius X High School' -> 'Ottawa, ON'), or infer the city from the team's home city (e.g., 'Ottawa Elite' -> 'Ottawa, ON') when a local venue has no explicit city printed. NEVER output 'Host City' as `city` or `hostCity`.",
       "6. MULTI-SCREENSHOT EXHAUSTIVE EXTRACTION & SMART DEDUPLICATION:",
       "   - You may receive 10 to 15+ separate screenshots or PDF pages in a single request (e.g., individual game cards, scrolled schedule views, or multiple days).",
@@ -784,7 +786,13 @@ export async function POST(req: NextRequest) {
         combinedSignalText
       );
 
-    if (!isSchedulePending && gamesOut.length > 0 && hasConditionalOrPlayoffSignal && !hasExistingPlaceholder) {
+    if (
+      existingGamesContext.length === 0 &&
+      !isSchedulePending &&
+      gamesOut.length > 0 &&
+      hasConditionalOrPlayoffSignal &&
+      !hasExistingPlaceholder
+    ) {
       const poolSeedMatches = Array.from(
         combinedSignalText.matchAll(
           /\b(\d{1,2}:[0-5]\d\s*(?:AM|PM))?[^\n.;]{0,60}\b(1st|2nd|3rd)\s+(?:in\s+)?pool\s+([a-z])\b[^\n.;]{0,60}/gi

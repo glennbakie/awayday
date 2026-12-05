@@ -381,7 +381,7 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
     const isIncomingPlaceholder = Boolean(g.isPlaceholder) || isUnknownOrTbdOpponent(g.opponent);
 
     // Discard generic or playoff TBD entry if a named game exists at that exact date + startTime
-    if (isIncomingPlaceholder && namedTimeSlots.has(slotKey) && !preferIncoming) {
+    if (isIncomingPlaceholder && namedTimeSlots.has(slotKey)) {
       continue;
     }
 

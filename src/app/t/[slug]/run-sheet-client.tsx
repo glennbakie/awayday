@@ -19,6 +19,7 @@ import {
   resolveVenueCity,
   inferCityFromContext,
   applyPartialTextPatchToGames,
+  normalizeDateKey,
 } from "@/lib/parse-schedule";
 import { 
   Clock, 
@@ -3505,8 +3506,30 @@ function RunSheetContent({
     }
 
     const hasExistingRealGames = !isSchedulePendingState && games.length > 0;
+    const incomingDateKeys = new Set(
+      parsedPreviewGames
+        .map((g) => normalizeDateKey((g as any).dateStr, g.dayLabel))
+        .filter(Boolean)
+    );
+    const preservedOtherDayGames = hasExistingRealGames
+      ? games.filter((g) => {
+          const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
+          return Boolean(dk && incomingDateKeys.size > 0 && !incomingDateKeys.has(dk));
+        })
+      : [];
+    const sameDayExistingGames = hasExistingRealGames
+      ? games.filter((g) => {
+          const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
+          return !dk || incomingDateKeys.size === 0 || incomingDateKeys.has(dk);
+        })
+      : [];
     const finalMergedGames = hasExistingRealGames
-      ? mergeAndDedupeGames([...games, ...parsedPreviewGames], { preferIncoming: true }).map((g, idx) => ({
+      ? sortGamesChronologically([
+          ...preservedOtherDayGames,
+          ...mergeAndDedupeGames([...sameDayExistingGames, ...parsedPreviewGames], {
+            preferIncoming: true,
+          }),
+        ]).map((g, idx) => ({
           ...g,
           gameNumber: idx + 1,
         }))
