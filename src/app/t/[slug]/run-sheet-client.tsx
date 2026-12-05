@@ -3517,9 +3517,17 @@ function RunSheetContent({
           return Boolean(dk && incomingDateKeys.size > 0 && !incomingDateKeys.has(dk));
         })
       : [];
+    const isStalePlaceholder = (g: Game) =>
+      Boolean(g.isPlaceholder) ||
+      /seeding\s*tbd|tip-?off\s*pending/i.test(g.telemetryFlag || "") ||
+      /\btbd\b/i.test(g.opponent || "");
+
     const sameDayExistingGames = hasExistingRealGames
       ? games.filter((g) => {
           const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
+          if (dk && incomingDateKeys.has(dk) && isStalePlaceholder(g)) {
+            return false;
+          }
           return !dk || incomingDateKeys.size === 0 || incomingDateKeys.has(dk);
         })
       : [];
