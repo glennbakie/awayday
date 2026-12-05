@@ -439,7 +439,47 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
   }
 
   const deduped = orderedKeys.map((k) => byKey.get(k)!);
-  return sortGamesChronologically(deduped);
+
+  // Final eviction pass:
+  // 1) Never keep any placeholder at the exact same dateKey|timeKey as a confirmed game.
+  // 2) When preferIncoming is true and a confirmed playoff/evening game exists on a dateKey,
+  //    evict all remaining unplayed SEEDING TBD placeholders on that same dateKey.
+  const confirmedSlots = new Set<string>();
+  const confirmedPlayoffDates = new Set<string>();
+  for (const g of deduped) {
+    if (!g.isPlaceholder && !isUnknownOrTbdOpponent(g.opponent)) {
+      const dk = normalizeDateKey(g.dateStr, g.dayLabel || g.day);
+      const tk =
+        typeof g.tipOffMinutes === "number" && !Number.isNaN(g.tipOffMinutes)
+          ? String(g.tipOffMinutes)
+          : normalizeTimeKey(g.tipOff);
+      confirmedSlots.add(`${dk}|${tk}`);
+      const mins = typeof g.tipOffMinutes === "number" ? g.tipOffMinutes : parseInt(tk, 10);
+      const isPlayoffOrEvening =
+        (!Number.isNaN(mins) && mins >= 16 * 60) ||
+        /semi[- ]?final|playoff|final|crossover|3rd\s*place|championship/i.test(
+          `${g.opponent || ""} ${g.telemetryTag || ""} ${g.telemetryFlag || ""}`
+        );
+      if (preferIncoming && isPlayoffOrEvening && dk) {
+        confirmedPlayoffDates.add(dk);
+      }
+    }
+  }
+
+  const evicted = deduped.filter((g) => {
+    const isPh = Boolean(g.isPlaceholder) || isUnknownOrTbdOpponent(g.opponent);
+    if (!isPh) return true;
+    const dk = normalizeDateKey(g.dateStr, g.dayLabel || g.day);
+    const tk =
+      typeof g.tipOffMinutes === "number" && !Number.isNaN(g.tipOffMinutes)
+        ? String(g.tipOffMinutes)
+        : normalizeTimeKey(g.tipOff);
+    if (confirmedSlots.has(`${dk}|${tk}`)) return false;
+    if (confirmedPlayoffDates.has(dk)) return false;
+    return true;
+  });
+
+  return sortGamesChronologically(evicted);
 }
 
 export const dedupeAndCleanGames = mergeAndDedupeGames;
