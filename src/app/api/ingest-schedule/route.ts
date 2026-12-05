@@ -143,8 +143,11 @@ export async function POST(req: NextRequest) {
       "     - court: 'TBD'",
       "     - telemetryTag: 'SEEDING TBD'",
       "     - isPlaceholder: true",
-      "   - Whenever coach notes or bracket images describe conditional pool-finish matchups or elimination rounds (e.g., 'depending on where we finish in our pool', '1st place: Sat Dec 5 at 7:00pm / 2nd place: Sat Dec 5 at 5:00pm / 3rd place: Sun Dec 6', 'semifinals at 11:00am and finals at 1:00pm'), you MUST ALSO create structured `isPlaceholder: true` game cards for those conditional slots:",
-      "     - e.g. Pool Placement / Crossover TBD (Seeded from Pool Play) on the placement day with the earliest seed time and `telemetryTag: 'SEEDING TBD'`, and Semifinal / Final TBD (Elimination Round) on the elimination day (e.g. Sun Dec 6 at 11:00 AM) if semifinals/finals are mentioned.",
+      "   - Whenever coach notes or bracket images describe conditional pool-finish matchups, multi-pool brackets, or elimination rounds:",
+      "     - First, if the schedule defines pools (e.g., 'POOL B: OTTAWA ELITE, GATINEAU DRAGONS, OTTAWA PHOENIX'), identify which pool the target team belongs to (e.g., Pool B).",
+      "     - Extract EVERY subsequent bracket, placement, consolation, or elimination game that references that pool — including phrasing variations like '1ST IN POOL B', '2ND POOL B', '3RD POOL B', '3RD PLACE GAME', and 'CHAMPIONSHIP GAME'.",
+      "     - Do NOT collapse multiple conditional games on the same day (e.g., '5:00 PM — 1ST POOL A VS 2ND POOL B (SEMI-FINAL 1)' and '7:00 PM — 1ST IN POOL B VS 2ND POOL A (SEMI-FINAL 2)') into a single slot. Emit EACH conditional slot as its own `isPlaceholder: true` entry so parents see all possible tip-off times until seeding is finalized.",
+      "     - Give each conditional game a clear, human-readable `opponent` condition label, e.g.: 'Semi-Final 1 (If 2nd in Pool B)', 'Semi-Final 2 (If 1st in Pool B)', 'Pool Consolation (If 3rd in Pool B)', '3rd Place Game (If Semifinal Loss)', or 'Championship Game (If Semifinal Win)', with `telemetryTag: 'SEEDING TBD'` and `isPlaceholder: true`.",
       "   - CITY RESOLUTION: Always resolve the real municipality/province for well-known venues (e.g., 'St. Pius X High School' -> 'Ottawa, ON'), or infer the city from the team's home city (e.g., 'Ottawa Elite' -> 'Ottawa, ON') when a local venue has no explicit city printed. NEVER output 'Host City' as `city` or `hostCity`.",
       "6. MULTI-SCREENSHOT EXHAUSTIVE EXTRACTION & SMART DEDUPLICATION:",
       "   - You may receive 10 to 15+ separate screenshots or PDF pages in a single request (e.g., individual game cards, scrolled schedule views, or multiple days).",
@@ -777,12 +780,18 @@ export async function POST(req: NextRequest) {
 
     const hasExistingPlaceholder = gamesOut.some((g) => g.isPlaceholder === true);
     const hasConditionalOrPlayoffSignal =
-      /playoff|championship|round\s*robin|final\s*2|semifinal|semi-final|finals?\b|1st\s*place|2nd\s*place|3rd\s*place|pool\s*finish|where\s*we\s*finish|\brci\b/i.test(
+      /playoff|championship|round\s*robin|final\s*2|semifinal|semi-final|semi[- ]?final\s*[12]?|finals?\b|1st\s*place|2nd\s*place|3rd\s*place|\b(?:1st|2nd|3rd)\s+(?:in\s+)?pool\s+[a-z]\b|consolation|pool\s*finish|where\s*we\s*finish|\brci\b/i.test(
         combinedSignalText
       );
 
     if (!isSchedulePending && gamesOut.length > 0 && hasConditionalOrPlayoffSignal && !hasExistingPlaceholder) {
+      const poolSeedMatches = Array.from(
+        combinedSignalText.matchAll(
+          /\b(\d{1,2}:[0-5]\d\s*(?:AM|PM))?[^\n.;]{0,60}\b(1st|2nd|3rd)\s+(?:in\s+)?pool\s+([a-z])\b[^\n.;]{0,60}/gi
+        )
+      );
       const isConditionalPoolFinish =
+        poolSeedMatches.length > 0 ||
         /1st\s*place|2nd\s*place|3rd\s*place|pool\s*finish|where\s*we\s*finish/i.test(
           combinedSignalText
         );

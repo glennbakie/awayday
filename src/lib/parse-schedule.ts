@@ -256,7 +256,9 @@ function isTbdField(val?: string): boolean {
   return (
     !v ||
     /^(tbd|unknown|n\/a|pending)$/i.test(v) ||
-    /\btbd\b|seeded\s+from\s+pool|tip-?off\s+pending|elimination\s+round/i.test(v)
+    /\btbd\b|seeded\s+from\s+pool|tip-?off\s+pending|elimination\s+round|\bif\s+(?:1st|2nd|3rd|semifinal|semi-final)|consolation\s*\(/i.test(
+      v
+    )
   );
 }
 
@@ -334,7 +336,7 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
   const isPlayoffPlaceholder = (g: MergeableGame) =>
     Boolean(
       g.isPlaceholder &&
-        /playoff|placement|crossover|semifinal|semi-final|final|round\s*robin|championship|seeding/i.test(
+        /playoff|placement|crossover|semifinal|semi-final|semi[- ]?final|final|round\s*robin|championship|seeding|consolation|3rd\s*place|if\s+(?:1st|2nd|3rd)|pool\s+[a-z]/i.test(
           `${g.opponent || ""} ${g.telemetryTag || ""} ${g.telemetryFlag || ""}`
         )
     );
