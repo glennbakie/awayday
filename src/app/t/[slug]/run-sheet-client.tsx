@@ -394,7 +394,8 @@ function RunSheetContent({
         const wAdmin = sp.get("admin");
         const wManage = sp.get("manage");
         const wManager = sp.get("manager");
-        if (wAdmin === "true" || wAdmin === "1" || wManage === "1" || wManager === "1") {
+        const isManagePath = window.location.pathname.replace(/\/+$/, "").endsWith("/manage");
+        if (isManagePath || wAdmin === "true" || wAdmin === "1" || wManage === "1" || wManager === "1") {
           return true;
         }
         if (
@@ -415,7 +416,10 @@ function RunSheetContent({
       try {
         if (initialAdmin) return true;
         const sp = new URLSearchParams(window.location.search);
+        const isManagePath = window.location.pathname.replace(/\/+$/, "").endsWith("/manage");
         const hasUrl =
+          Boolean(initialAdmin) ||
+          isManagePath ||
           sp.get("admin") === "true" ||
           sp.get("admin") === "1" ||
           sp.get("manage") === "1" ||
@@ -477,8 +481,12 @@ function RunSheetContent({
       urlManage = sp.get("manage");
       urlManager = sp.get("manager");
     }
+    const isManagePath =
+      typeof window !== "undefined" &&
+      window.location.pathname.replace(/\/+$/, "").endsWith("/manage");
     const hasUrlAdmin =
       Boolean(initialAdmin) ||
+      isManagePath ||
       urlAdmin === "true" ||
       urlAdmin === "1" ||
       urlManage === "1" ||
@@ -547,7 +555,7 @@ function RunSheetContent({
       setIsAdmin(false);
       setIsManagerToolsOpen(false);
     }
-  }, [slug, searchParams]);
+  }, [slug, searchParams, initialAdmin]);
 
   const handleToggleManagerPreview = () => {
     const nextAdmin = !isAdmin;
