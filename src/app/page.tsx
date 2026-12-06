@@ -45,7 +45,12 @@ export default function HomePage() {
               [...validSheets].sort((a: SavedSquadSheet, b: SavedSquadSheet) => (b.lastVisitedMs || 0) - (a.lastVisitedMs || 0))[0];
 
             if (chosen?.slug) {
-              router.replace(`/t/${encodeURIComponent(chosen.slug)}`);
+              const isMgr =
+                localStorage.getItem("awayday_manager_preview") !== "1" &&
+                (localStorage.getItem(`awayday_manager_${chosen.slug}`) === "1" ||
+                  localStorage.getItem("awayday_manager_device") === "1" ||
+                  localStorage.getItem(`awayday_is_admin_${chosen.slug}`) === "true");
+              router.replace(`/t/${encodeURIComponent(chosen.slug)}${isMgr ? "?admin=1" : ""}`);
               return;
             }
           }
@@ -54,7 +59,12 @@ export default function HomePage() {
 
       const lastSlug = localStorage.getItem("awayday_last_slug")?.trim();
       if (lastSlug && lastSlug !== "test-team") {
-        router.replace(`/t/${encodeURIComponent(lastSlug)}`);
+        const isMgr =
+          localStorage.getItem("awayday_manager_preview") !== "1" &&
+          (localStorage.getItem(`awayday_manager_${lastSlug}`) === "1" ||
+            localStorage.getItem("awayday_manager_device") === "1" ||
+            localStorage.getItem(`awayday_is_admin_${lastSlug}`) === "true");
+        router.replace(`/t/${encodeURIComponent(lastSlug)}${isMgr ? "?admin=1" : ""}`);
         return;
       }
     } catch {

@@ -372,10 +372,16 @@ function RunSheetContent({
   const rawSlug = initialSlug || (params?.slug as string) || "test-team";
   const cleanSlug = rawSlug.replace(/[\])}[{(]/g, "").trim() || "test-team";
   const slug = cleanSlug;
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+  const [isDeviceManager, setIsDeviceManager] = useState<boolean>(() => {
     const adminParam = searchParams.get("admin");
     const manageParam = searchParams.get("manage");
-    if (adminParam === "true" || adminParam === "1" || manageParam === "1") {
+    const managerParam = searchParams.get("manager");
+    if (
+      adminParam === "true" ||
+      adminParam === "1" ||
+      manageParam === "1" ||
+      managerParam === "1"
+    ) {
       return true;
     }
     if (typeof window !== "undefined") {
@@ -383,13 +389,40 @@ function RunSheetContent({
         const sp = new URLSearchParams(window.location.search);
         const wAdmin = sp.get("admin");
         const wManage = sp.get("manage");
-        if (wAdmin === "true" || wAdmin === "1" || wManage === "1") return true;
-        if (window.localStorage.getItem(`awayday_is_admin_${slug}`) === "true") return true;
+        const wManager = sp.get("manager");
+        if (wAdmin === "true" || wAdmin === "1" || wManage === "1" || wManager === "1") {
+          return true;
+        }
+        if (
+          window.localStorage.getItem(`awayday_is_admin_${slug}`) === "true" ||
+          window.localStorage.getItem(`awayday_manager_${slug}`) === "1" ||
+          window.localStorage.getItem("awayday_manager_device") === "1"
+        ) {
+          return true;
+        }
       } catch {
         // Ignore storage errors
       }
     }
     return false;
+  });
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const hasUrl =
+          sp.get("admin") === "true" ||
+          sp.get("admin") === "1" ||
+          sp.get("manage") === "1" ||
+          sp.get("manager") === "1";
+        if (!hasUrl && window.localStorage.getItem("awayday_manager_preview") === "1") {
+          return false;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return isDeviceManager;
   });
   const [isManagerToolsOpen, setIsManagerToolsOpen] = useState<boolean>(
     () => searchParams.get("openTools") === "true"
@@ -428,30 +461,42 @@ function RunSheetContent({
     }
   }, [isManagerToolsOpen]);
 
-  // Step 1: Permit Manager Mode when ?admin=true, ?admin=1, ?manage=1 is in URL OR awayday_is_admin_${slug} is stored
+  // Step 1: Permit Manager Mode when ?admin=true, ?admin=1, ?manage=1, ?manager=1 is in URL OR device manager flag is stored
   useEffect(() => {
     let urlAdmin = searchParams.get("admin");
     let urlManage = searchParams.get("manage");
-    if (typeof window !== "undefined" && !urlAdmin && !urlManage) {
+    let urlManager = searchParams.get("manager");
+    if (typeof window !== "undefined" && !urlAdmin && !urlManage && !urlManager) {
       const sp = new URLSearchParams(window.location.search);
       urlAdmin = sp.get("admin");
       urlManage = sp.get("manage");
+      urlManager = sp.get("manager");
     }
-    const hasUrlAdmin = urlAdmin === "true" || urlAdmin === "1" || urlManage === "1";
+    const hasUrlAdmin =
+      urlAdmin === "true" || urlAdmin === "1" || urlManage === "1" || urlManager === "1";
     let hasLocalAdmin = false;
+    let isPreviewMuted = false;
     if (typeof window !== "undefined") {
       try {
-        hasLocalAdmin = window.localStorage.getItem(`awayday_is_admin_${slug}`) === "true";
+        hasLocalAdmin =
+          window.localStorage.getItem(`awayday_is_admin_${slug}`) === "true" ||
+          window.localStorage.getItem(`awayday_manager_${slug}`) === "1" ||
+          window.localStorage.getItem("awayday_manager_device") === "1";
+        isPreviewMuted = window.localStorage.getItem("awayday_manager_preview") === "1";
       } catch {
         // Ignore storage errors
       }
     }
 
     if (hasUrlAdmin || hasLocalAdmin) {
-      setIsAdmin(true);
+      setIsDeviceManager(true);
       if (hasUrlAdmin) {
+        setIsAdmin(true);
         try {
+          window.localStorage.removeItem("awayday_manager_preview");
           window.localStorage.setItem(`awayday_is_admin_${slug}`, "true");
+          window.localStorage.setItem(`awayday_manager_${slug}`, "1");
+          window.localStorage.setItem("awayday_manager_device", "1");
           const rawAdminSlugs = window.localStorage.getItem("awayday_admin_slugs");
           const parsedAdminSlugs = rawAdminSlugs ? JSON.parse(rawAdminSlugs) : [];
           const nextAdminSlugs = Array.isArray(parsedAdminSlugs)
@@ -485,12 +530,35 @@ function RunSheetContent({
         } catch {
           // Ignore storage errors
         }
+      } else {
+        setIsAdmin(!isPreviewMuted);
       }
     } else {
+      setIsDeviceManager(false);
       setIsAdmin(false);
       setIsManagerToolsOpen(false);
     }
   }, [slug, searchParams]);
+
+  const handleToggleManagerPreview = () => {
+    const nextAdmin = !isAdmin;
+    setIsAdmin(nextAdmin);
+    if (!nextAdmin) {
+      setIsManagerToolsOpen(false);
+    }
+    try {
+      if (nextAdmin) {
+        window.localStorage.removeItem("awayday_manager_preview");
+        window.localStorage.setItem(`awayday_is_admin_${slug}`, "true");
+        window.localStorage.setItem(`awayday_manager_${slug}`, "1");
+        window.localStorage.setItem("awayday_manager_device", "1");
+      } else {
+        window.localStorage.setItem("awayday_manager_preview", "1");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   // Persist last-visited non-demo run-sheet slug for Home Screen PWA launches
   useEffect(() => {
@@ -530,6 +598,13 @@ function RunSheetContent({
   }, []);
 
   const handleAddToHomeScreen = async () => {
+    if (typeof window !== "undefined" && isAdmin && !window.location.search.includes("admin=")) {
+      try {
+        window.history.replaceState(null, "", `${window.location.pathname}?admin=1`);
+      } catch {
+        // Ignore history errors
+      }
+    }
     if (deferredInstallPrompt) {
       try {
         deferredInstallPrompt.prompt();
@@ -4537,7 +4612,7 @@ function RunSheetContent({
                     type="button"
                     onClick={() => {
                       if (!isActive) {
-                        router.push(`/t/${encodeURIComponent(sheet.slug)}`);
+                        router.push(`/t/${encodeURIComponent(sheet.slug)}${isAdmin ? "?admin=1" : ""}`);
                       }
                     }}
                     className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold border-[1.5px] transition-all cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
@@ -4958,6 +5033,13 @@ function RunSheetContent({
                           )}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={handleToggleManagerPreview}
+                        className="w-full min-h-[36px] mt-1.5 rounded-xl bg-[#FAF8F5] hover:bg-[#EFECE6] border border-[#E2DCD0] text-slate-600 text-xs font-semibold px-3 py-1.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <span>Exit Manager View (Preview Parent View)</span>
+                      </button>
                       {(() => {
                         const savedSlugSet = new Set(unifiedActiveTournaments.map((s) => s.slug));
                         const mergedBySlug = new Map<
@@ -7955,7 +8037,7 @@ function RunSheetContent({
         </div>
 
         {/* Subtle Branded Footer */}
-        <footer className="mt-6 pb-8 flex justify-center">
+        <footer className="mt-6 pb-8 flex flex-col items-center gap-2.5">
           <a
             href={`/claim?ref=${encodeURIComponent(teamReferralSlug || "awayday")}`}
             className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C6B7B] opacity-75 hover:opacity-100 transition-opacity"
@@ -7963,6 +8045,15 @@ function RunSheetContent({
             <img src="/awayday-icon.png" alt="AwayDay" className="w-5 h-5 rounded-md" />
             <span>AwayDay • Your Team&apos;s Travel Planner</span>
           </a>
+          {isDeviceManager && (
+            <button
+              type="button"
+              onClick={handleToggleManagerPreview}
+              className="rounded-full px-3 py-1 text-[11px] font-bold border border-[#CFC7B8] bg-white/80 hover:bg-white text-[#5C6B7B] hover:text-[#0F1E36] transition-colors cursor-pointer"
+            >
+              {isAdmin ? "Exit Manager View" : "Manager Mode"}
+            </button>
+          )}
         </footer>
 
         {/* Smart iOS / Mobile Add to Home Screen Guide Modal */}
