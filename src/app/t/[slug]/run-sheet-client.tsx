@@ -2812,6 +2812,60 @@ function RunSheetContent({
     await persistGamesToSupabase(updatedGames);
   };
 
+  const handleConfirmPlaceholderSlot = async (targetGame: Game) => {
+    if (typeof window === "undefined") return;
+    const oppInput = window.prompt("Confirm opponent team name for this slot:", "");
+    if (!oppInput || !oppInput.trim()) return;
+    const cleanOpp = oppInput.trim();
+    const jerseyInput = window.prompt(
+      "Home/Away & Jersey? (Type 'Away' or 'Black' for Dark Away, or leave blank for White Home)",
+      "White (Home)"
+    );
+    if (jerseyInput === null) return;
+    const isAway = /\b(away|black|dark)\b/i.test(jerseyInput);
+    const resolvedJersey: "White (Home)" | "Dark / Black (Away)" = isAway
+      ? "Dark / Black (Away)"
+      : "White (Home)";
+    const targetDateKey = normalizeDateKey((targetGame as any).dateStr, targetGame.dayLabel);
+
+    const nextGames = games
+      .filter((g) => {
+        if (g.id === targetGame.id) return true;
+        const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
+        const isOtherPlaceholder =
+          Boolean(g.isPlaceholder) || /seeding\s*tbd|tip-?off\s*pending/i.test(g.telemetryFlag || "");
+        if (targetDateKey && dk === targetDateKey && isOtherPlaceholder) {
+          return false;
+        }
+        return true;
+      })
+      .map((g, idx) => {
+        if (g.id !== targetGame.id) {
+          return { ...g, gameNumber: idx + 1 };
+        }
+        return {
+          ...g,
+          gameNumber: idx + 1,
+          opponent: cleanOpp,
+          matchup: `${tournament.teamName || "Our Squad"} ${isAway ? "at" : "vs"} ${cleanOpp}`,
+          jerseyColor: resolvedJersey,
+          isPlaceholder: false,
+          telemetryFlag: undefined,
+        };
+      });
+
+    setGames(nextGames);
+    try {
+      const serialized = JSON.stringify(nextGames);
+      window.localStorage.setItem(`awayday_games_${slug}`, serialized);
+      window.localStorage.setItem(`awayday_games_sprint1_${slug}`, serialized);
+    } catch {
+      // Ignore storage errors
+    }
+    await broadcastGamesSync(nextGames);
+    await persistGamesToSupabase(nextGames);
+  };
+
   const getTeamMonogram = (name?: string, isPlaceholder?: boolean): string => {
     const raw = (name || "").trim();
     if (
@@ -3505,9 +3559,18 @@ function RunSheetContent({
       }
     }
 
+    if (parsedPreviewGames.length === 0) {
+      setParsedPreviewGames(null);
+      setIsIngestModalOpen(false);
+      return;
+    }
+
     const hasExistingRealGames = !isSchedulePendingState && games.length > 0;
+    const validIncomingGames = parsedPreviewGames.filter(
+      (g) => Boolean((g.opponent || "").trim()) && Boolean(g.dayLabel || (g as any).dateStr)
+    );
     const incomingDateKeys = new Set(
-      parsedPreviewGames
+      validIncomingGames
         .map((g) => normalizeDateKey((g as any).dateStr, g.dayLabel))
         .filter(Boolean)
     );
@@ -3525,7 +3588,7 @@ function RunSheetContent({
     const sameDayExistingGames = hasExistingRealGames
       ? games.filter((g) => {
           const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
-          if (dk && incomingDateKeys.has(dk) && isStalePlaceholder(g)) {
+          if (dk && incomingDateKeys.has(dk) && validIncomingGames.length > 0 && isStalePlaceholder(g)) {
             return false;
           }
           return !dk || incomingDateKeys.size === 0 || incomingDateKeys.has(dk);
@@ -5871,6 +5934,16 @@ function RunSheetContent({
                       <span className="inline-flex items-center rounded-md bg-[#FEF3C7] text-[#92400E] text-[11px] font-bold uppercase tracking-wide px-2.5 py-1">
                         {game.telemetryFlag || "SEEDING TBD"}
                       </span>
+                    )}
+                    {isAdmin && isPlaceholderGame && (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmPlaceholderSlot(game)}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#0F1E36] hover:bg-[#1A365D] text-white text-[11px] font-bold px-2.5 py-1 transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                        <span>Confirm Slot</span>
+                      </button>
                     )}
                     {game.jerseyColor && !isPlaceholderGame && (
                       <span className="inline-flex items-center rounded-md bg-[#EFECE6] text-[#4B5563] text-[11px] font-bold uppercase tracking-wide px-2.5 py-1">

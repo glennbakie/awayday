@@ -120,7 +120,12 @@ export async function POST(req: NextRequest) {
       "You are an expert sports tournament schedule and team logistics parser. Analyze the attached screenshot(s), PDF, or team chat/hotel announcement.",
       "CRITICAL GROUND-TRUTH RULE: Extract ONLY games, dates, and tip-off times explicitly visible in the provided image(s) or text. NEVER invent, estimate, or guess times for subsequent days (such as Sunday playoffs or finals) if they are not explicitly shown in the source.",
       "CRITICAL — MOBILE MESSAGING & CHAT SCREENSHOT RECOGNITION (TeamSnap, WhatsApp, iMessage, SportsEngine, TeamLinkt, SMS):",
-      "1. Explicitly recognize mobile messaging / chat screenshots in addition to bracket PDFs.",
+      "1. Explicitly recognize mobile messaging / chat screenshots AND single-game mobile event screens (TeamLinkt, SportsEngine, GameChanger) in addition to bracket PDFs:",
+      "   - TEAMLINKT / MOBILE EVENT SCREENSHOTS: When an image is a single-game event card with a top team header (e.g. 'Ottawa Elite U16/Grade 10 Boys'), a matchup line like 'at [Opponent]' or 'vs [Opponent]', an event date/time range like 'Sun Dec 6, 2026 1:00 PM - 2:30 PM', and 'Additional information -> Uniform: Black / White':",
+      "     - Extract `teamName` from the top header.",
+      "     - If matchup starts with 'at [Opponent]', set `opponent: '[Opponent]'` (strip 'at ') and `jerseyColor: 'Dark / Black (Away)'` (unless Uniform says White). If 'vs [Opponent]', set `opponent: '[Opponent]'` (strip 'vs ') and `jerseyColor: 'White (Home)'` (unless Uniform says Black/Dark).",
+      "     - Extract `tipOff` as the event START time (e.g. '1:00 PM' from '1:00 PM - 2:30 PM'), `arrivalCall` as 30 minutes prior ('12:30 PM'), `day` as e.g. 'Sun, Dec 6', and `dateStr` as '2026-12-06'.",
+      "     - If `Additional information` specifies `Uniform: Black` or `Uniform: White`, set `jerseyColor` accordingly ('Dark / Black (Away)' or 'White (Home)') and `isPlaceholder: false`.",
       "2. When text is structured as a chat message or coach/manager announcement:",
       "   - Search specifically for city names following words like 'in the [City] area', 'location: [City]', or 'in [City]' (e.g., 'games will be in the Brampton area' -> city: 'Brampton, ON').",
       "   - Search specifically for hotel blocks marked with 'Proposed hotel:', 'Hotel:', or lodging addresses (e.g., 'Fairfield Inn & Suites Toronto Brampton, 150 Westcreek Blvd, Brampton' -> hotel.name: 'Fairfield Inn & Suites Toronto Brampton', hotel.address: '150 Westcreek Blvd, Brampton').",
@@ -575,9 +580,36 @@ export async function POST(req: NextRequest) {
       const fallbackHotelName = hotelParts[0] || "";
       const fallbackHotelAddr = hotelParts.length > 1 ? hotelParts.slice(1).join(", ") : "";
 
+      // TeamLinkt / single-event text fallback
+      const tlMatchup = rawText.match(/(?:^|\n)\s*(at|vs\.?)\s+([^\n]+?)(?:\n|$)/i);
+      const tlDateTime = rawText.match(
+        /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(?:,?\s*\d{4})?)\s+(\d{1,2}:\d{2}\s*(?:AM|PM))(?:\s*[-–]\s*\d{1,2}:\d{2}\s*(?:AM|PM))?/i
+      );
+      const tlUniform = rawText.match(/Uniform\s*:\s*([^\n]+)/i);
+      const fallbackGames: ExtractedGame[] =
+        tlMatchup && tlDateTime
+          ? [
+              {
+                day: tlDateTime[1].replace(/,?\s*\d{4}$/, "").trim(),
+                dateStr: "",
+                tipOff: tlDateTime[2].toUpperCase(),
+                arrivalCall: "",
+                court: "TBD",
+                venueName: /renfrew/i.test(extractedCity) ? "myFM Centre" : "Tournament Venue",
+                venueAddress: normalizeCityLabel(extractedCity),
+                opponent: tlMatchup[2].trim(),
+                jerseyColor:
+                  /black|dark|away/i.test(tlUniform?.[1] || "") || /^at$/i.test(tlMatchup[1])
+                    ? "Dark / Black (Away)"
+                    : "White (Home)",
+                isPlaceholder: false,
+              },
+            ]
+          : [];
+
       parsed = {
         success: true,
-        schedulePending: true,
+        schedulePending: fallbackGames.length === 0,
         tournamentName: tournamentNameInput || "Weekend Tournament",
         teamName,
         city: normalizeCityLabel(extractedCity),
@@ -594,7 +626,7 @@ export async function POST(req: NextRequest) {
           breakfastHours: "6:30 AM - 9:30 AM (Included)",
           checkoutTime: "12:00 PM",
         },
-        games: [],
+        games: fallbackGames,
       };
     }
 
