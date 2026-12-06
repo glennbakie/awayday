@@ -50,7 +50,7 @@ export default function HomePage() {
                 (localStorage.getItem(`awayday_manager_${chosen.slug}`) === "1" ||
                   localStorage.getItem("awayday_manager_device") === "1" ||
                   localStorage.getItem(`awayday_is_admin_${chosen.slug}`) === "true");
-              router.replace(`/t/${encodeURIComponent(chosen.slug)}${isMgr ? "?admin=1" : ""}`);
+              router.replace(`/t/${encodeURIComponent(chosen.slug)}${isMgr ? "/manage" : ""}`);
               return;
             }
           }
@@ -64,7 +64,7 @@ export default function HomePage() {
           (localStorage.getItem(`awayday_manager_${lastSlug}`) === "1" ||
             localStorage.getItem("awayday_manager_device") === "1" ||
             localStorage.getItem(`awayday_is_admin_${lastSlug}`) === "true");
-        router.replace(`/t/${encodeURIComponent(lastSlug)}${isMgr ? "?admin=1" : ""}`);
+        router.replace(`/t/${encodeURIComponent(lastSlug)}${isMgr ? "/manage" : ""}`);
         return;
       }
     } catch {

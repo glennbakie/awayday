@@ -361,9 +361,11 @@ function hasStoredAdminSlug(targetSlug: string): boolean {
 function RunSheetContent({
   initialSlug,
   seedTournament,
+  initialAdmin = false,
 }: {
   initialSlug?: string;
   seedTournament?: Partial<TournamentInfo>;
+  initialAdmin?: boolean;
 } = {}) {
   const searchParams = useSearchParams();
   const params = useParams();
@@ -373,6 +375,7 @@ function RunSheetContent({
   const cleanSlug = rawSlug.replace(/[\])}[{(]/g, "").trim() || "test-team";
   const slug = cleanSlug;
   const [isDeviceManager, setIsDeviceManager] = useState<boolean>(() => {
+    if (initialAdmin) return true;
     const adminParam = searchParams.get("admin");
     const manageParam = searchParams.get("manage");
     const managerParam = searchParams.get("manager");
@@ -386,6 +389,7 @@ function RunSheetContent({
     }
     if (typeof window !== "undefined") {
       try {
+        if (initialAdmin) return true;
         const sp = new URLSearchParams(window.location.search);
         const wAdmin = sp.get("admin");
         const wManage = sp.get("manage");
@@ -409,6 +413,7 @@ function RunSheetContent({
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       try {
+        if (initialAdmin) return true;
         const sp = new URLSearchParams(window.location.search);
         const hasUrl =
           sp.get("admin") === "true" ||
@@ -473,7 +478,11 @@ function RunSheetContent({
       urlManager = sp.get("manager");
     }
     const hasUrlAdmin =
-      urlAdmin === "true" || urlAdmin === "1" || urlManage === "1" || urlManager === "1";
+      Boolean(initialAdmin) ||
+      urlAdmin === "true" ||
+      urlAdmin === "1" ||
+      urlManage === "1" ||
+      urlManager === "1";
     let hasLocalAdmin = false;
     let isPreviewMuted = false;
     if (typeof window !== "undefined") {
@@ -597,10 +606,36 @@ function RunSheetContent({
     };
   }, []);
 
-  const handleAddToHomeScreen = async () => {
-    if (typeof window !== "undefined" && isAdmin && !window.location.search.includes("admin=")) {
+  const [managerUnlockToast, setManagerUnlockToast] = useState<string | null>(null);
+  const footerTapTimestampsRef = useRef<number[]>([]);
+
+  const handleFooterManagerTap = () => {
+    const now = Date.now();
+    const recent = [...footerTapTimestampsRef.current.filter((t) => now - t <= 2500), now];
+    footerTapTimestampsRef.current = recent;
+    if (recent.length >= 5) {
+      footerTapTimestampsRef.current = [];
+      setIsDeviceManager(true);
+      setIsAdmin(true);
       try {
-        window.history.replaceState(null, "", `${window.location.pathname}?admin=1`);
+        window.localStorage.removeItem("awayday_manager_preview");
+        window.localStorage.setItem("awayday_manager_device", "1");
+        window.localStorage.setItem(`awayday_manager_${slug}`, "1");
+        window.localStorage.setItem(`awayday_is_admin_${slug}`, "true");
+      } catch {
+        // Ignore storage errors
+      }
+      setManagerUnlockToast("Manager Mode unlocked on this device");
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => setManagerUnlockToast(null), 3500);
+      }
+    }
+  };
+
+  const handleAddToHomeScreen = async () => {
+    if (typeof window !== "undefined" && isAdmin && !window.location.pathname.endsWith("/manage")) {
+      try {
+        window.history.replaceState(null, "", `/t/${encodeURIComponent(slug)}/manage`);
       } catch {
         // Ignore history errors
       }
@@ -4612,7 +4647,7 @@ function RunSheetContent({
                     type="button"
                     onClick={() => {
                       if (!isActive) {
-                        router.push(`/t/${encodeURIComponent(sheet.slug)}${isAdmin ? "?admin=1" : ""}`);
+                        router.push(`/t/${encodeURIComponent(sheet.slug)}${isAdmin ? "/manage" : ""}`);
                       }
                     }}
                     className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold border-[1.5px] transition-all cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
@@ -8036,15 +8071,25 @@ function RunSheetContent({
           )}
         </div>
 
-        {/* Subtle Branded Footer */}
+        {/* Subtle Branded Footer (5-tap unlocks Manager Mode on this device) */}
         <footer className="mt-6 pb-8 flex flex-col items-center gap-2.5">
-          <a
-            href={`/claim?ref=${encodeURIComponent(teamReferralSlug || "awayday")}`}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C6B7B] opacity-75 hover:opacity-100 transition-opacity"
+          <button
+            type="button"
+            onClick={handleFooterManagerTap}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C6B7B] opacity-75 hover:opacity-100 transition-opacity cursor-pointer select-none"
           >
             <img src="/awayday-icon.png" alt="AwayDay" className="w-5 h-5 rounded-md" />
             <span>AwayDay • Your Team&apos;s Travel Planner</span>
-          </a>
+          </button>
+          {managerUnlockToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {managerUnlockToast}
+            </div>
+          )}
           {isDeviceManager && (
             <button
               type="button"
