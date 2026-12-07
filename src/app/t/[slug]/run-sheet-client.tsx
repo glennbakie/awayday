@@ -1426,6 +1426,33 @@ function RunSheetContent({
           const apiData = await apiRes.json().catch(() => null);
           if (apiData) {
             setSheetNotFound(false);
+            if (
+              apiData.venueFuel &&
+              Array.isArray(apiData.venueFuel.quickLunchSpots) &&
+              apiData.venueFuel.quickLunchSpots.length > 0 &&
+              Array.isArray(apiData.venueFuel.dinnerSpots) &&
+              apiData.venueFuel.dinnerSpots.length > 0
+            ) {
+              const hydratedFuel = {
+                key: String(apiData.venueFuel.key || ""),
+                quickLunchSpots: apiData.venueFuel.quickLunchSpots,
+                dinnerSpots: apiData.venueFuel.dinnerSpots,
+                coffeeSpots: Array.isArray(apiData.venueFuel.coffeeSpots)
+                  ? apiData.venueFuel.coffeeSpots
+                  : [],
+              };
+              setDynamicFuel(hydratedFuel);
+              try {
+                if (hydratedFuel.key) {
+                  window.localStorage.setItem(
+                    `awayday_venue_fuel_v2_${hydratedFuel.key}`,
+                    JSON.stringify(hydratedFuel)
+                  );
+                }
+              } catch {
+                // ignore storage quota errors
+              }
+            }
             const apiGames = Array.isArray(apiData.games) ? apiData.games : [];
             const hasRealApiGames = apiGames.some(
               (g: any) => !g?.isPlaceholder && !/tbd|pending/i.test(String(g?.opponent || ""))
@@ -1727,7 +1754,7 @@ function RunSheetContent({
     ? tournament.hotel.address
     : lastSatGame?.venueAddress || lastSatGame?.city || tournament.city || "";
 
-  const staticCityFuel = getCityFuelAndFoodRecommendations(
+  const corridorFuel = getCityFuelAndFoodRecommendations(
     tournament.city || primarySatGame?.city || "Host City",
     dinnerAnchorAddress,
     {
@@ -1740,23 +1767,26 @@ function RunSheetContent({
 
   const [dynamicFuel, setDynamicFuel] = useState<{
     key: string;
-    quickLunchSpots: typeof staticCityFuel.quickLunchSpots;
-    dinnerSpots: typeof staticCityFuel.dinnerSpots;
-    coffeeSpots: typeof staticCityFuel.coffeeSpots;
+    quickLunchSpots: typeof corridorFuel.quickLunchSpots;
+    dinnerSpots: typeof corridorFuel.dinnerSpots;
+    coffeeSpots: typeof corridorFuel.coffeeSpots;
   } | null>(null);
   const [isLoadingDynamicFuel, setIsLoadingDynamicFuel] = useState(false);
 
-  const fuelLookupKey = `${tournament.city || ""}|${primarySatVenueLabel}|${dinnerAnchorAddress}`.toLowerCase().trim();
+  const fuelLookupKey = `${(tournament.city || primarySatGame?.city || "").trim()}|${primarySatVenueLabel.trim()}|${(dinnerAnchorAddress || primarySatGame?.venueAddress || tournament.primaryHubAddress || "").trim()}`.toLowerCase();
 
   useEffect(() => {
-    const needsDynamic =
-      staticCityFuel.quickLunchSpots.length === 0 ||
-      staticCityFuel.dinnerSpots.length === 0 ||
-      staticCityFuel.coffeeSpots.length === 0;
-    if (!needsDynamic) return;
-    if (dynamicFuel && dynamicFuel.key === fuelLookupKey) return;
+    const resolvedCity = (tournament.city || primarySatGame?.city || "").trim();
+    const resolvedVenue = primarySatVenueLabel.trim();
+    if (!resolvedCity && !resolvedVenue) return;
+    if (
+      dynamicFuel &&
+      (dynamicFuel.key === fuelLookupKey || (!dynamicFuel.key && dynamicFuel.quickLunchSpots.length > 0))
+    ) {
+      return;
+    }
 
-    const storageKey = `awayday_venue_fuel_v1_${fuelLookupKey}`;
+    const storageKey = `awayday_venue_fuel_v2_${fuelLookupKey}`;
     try {
       const cached = window.localStorage.getItem(storageKey);
       if (cached) {
@@ -1786,8 +1816,9 @@ function RunSheetContent({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        city: tournament.city || primarySatGame?.city || "",
-        venueName: primarySatVenueLabel,
+        slug,
+        city: resolvedCity,
+        venueName: resolvedVenue,
         venueAddress: primarySatGame?.venueAddress || tournament.primaryHubAddress || "",
         hotelName: dinnerAnchorHotelName,
         hotelAddress: dinnerAnchorAddress,
@@ -1820,10 +1851,8 @@ function RunSheetContent({
       cancelled = true;
     };
   }, [
+    slug,
     fuelLookupKey,
-    staticCityFuel.quickLunchSpots.length,
-    staticCityFuel.dinnerSpots.length,
-    staticCityFuel.coffeeSpots.length,
     dynamicFuel,
     tournament.city,
     primarySatGame?.city,
@@ -1834,21 +1863,16 @@ function RunSheetContent({
     dinnerAnchorAddress,
   ]);
 
-  const activeDynamic = dynamicFuel && dynamicFuel.key === fuelLookupKey ? dynamicFuel : null;
+  const activeDynamic =
+    dynamicFuel &&
+    (dynamicFuel.key === fuelLookupKey || !dynamicFuel.key)
+      ? dynamicFuel
+      : null;
   const cityFuel = {
-    corridorFoodSpots: staticCityFuel.corridorFoodSpots,
-    quickLunchSpots:
-      staticCityFuel.quickLunchSpots.length > 0
-        ? staticCityFuel.quickLunchSpots
-        : activeDynamic?.quickLunchSpots || [],
-    dinnerSpots:
-      staticCityFuel.dinnerSpots.length > 0
-        ? staticCityFuel.dinnerSpots
-        : activeDynamic?.dinnerSpots || [],
-    coffeeSpots:
-      staticCityFuel.coffeeSpots.length > 0
-        ? staticCityFuel.coffeeSpots
-        : activeDynamic?.coffeeSpots || [],
+    corridorFoodSpots: corridorFuel.corridorFoodSpots,
+    quickLunchSpots: activeDynamic?.quickLunchSpots || [],
+    dinnerSpots: activeDynamic?.dinnerSpots || [],
+    coffeeSpots: activeDynamic?.coffeeSpots || [],
   };
   const coffeeSpots = cityFuel.coffeeSpots;
   const quickLunchSpots = cityFuel.quickLunchSpots;
@@ -1865,7 +1889,7 @@ function RunSheetContent({
       playerCount: spot.players ?? 0,
       parentCount: spot.adults ?? 0,
       votes: spot.votes ?? 0,
-      phone: spot.phone || "(905) 555-0100",
+      phone: spot.phone || "",
       address: spot.address,
     }));
   };
@@ -1874,41 +1898,20 @@ function RunSheetContent({
     mapDinnerSpotsToMealOptions(cityFuel.dinnerSpots)
   );
 
-  // Sync dinner poll options when tournament city, hotel, games, or dynamic fuel change
+  // Sync dinner poll options when dynamic venue fuel loads or venue changes
   useEffect(() => {
     const recommendedDinner = mapDinnerSpotsToMealOptions(cityFuel.dinnerSpots);
     if (recommendedDinner.length === 0) return;
     setOptions((prev) => {
-      const anchorText = `${dinnerAnchorAddress} ${tournament.city || ""} ${primarySatVenueLabel}`.toLowerCase();
-      const isMississaugaAnchor = anchorText.includes("mississauga");
-      const isOakvilleAnchor = anchorText.includes("oakville") || anchorText.includes("burlington");
-      const isBramptonAnchor = anchorText.includes("brampton");
-      const isRenfrewAnchor = anchorText.includes("renfrew") || anchorText.includes("myfm");
-      const isRichmondHillAnchor = anchorText.includes("richmond hill") || anchorText.includes("holy trinity");
-      const isNorthBayAnchor = anchorText.includes("north bay");
-      const hasBramptonSpots = prev.some((o) => /brampton|orion gate|westcreek/i.test(`${o.name} ${o.address}`));
-      const hasOakvilleSpots = prev.some((o) => /oakville/i.test(`${o.name} ${o.address}`));
-      const hasMississaugaSpots = prev.some((o) => /mississauga|heartland|square one/i.test(`${o.name} ${o.address}`));
-      const hasRenfrewSpots = prev.some((o) => /renfrew/i.test(`${o.name} ${o.address}`));
-      const hasRichmondHillSpots = prev.some((o) => /richmond hill/i.test(`${o.name} ${o.address}`));
-      const hasNorthBaySpots = prev.some((o) => /north bay/i.test(`${o.name} ${o.address}`));
-
       if (
         prev.length === 0 ||
-        (isMississaugaAnchor && !hasMississaugaSpots) ||
-        (isOakvilleAnchor && !hasOakvilleSpots) ||
-        (isRenfrewAnchor && !hasRenfrewSpots) ||
-        (isRichmondHillAnchor && !hasRichmondHillSpots) ||
-        (isNorthBayAnchor && !hasNorthBaySpots) ||
-        (isBramptonAnchor && !hasBramptonSpots && (hasOakvilleSpots || hasMississaugaSpots)) ||
-        (!isDemoSlug && !isBramptonAnchor && hasBramptonSpots) ||
-        (activeDynamic && !prev.some((o) => o.isCustom) && prev[0]?.name !== recommendedDinner[0]?.name)
+        (!prev.some((o) => o.isCustom) && prev[0]?.name !== recommendedDinner[0]?.name)
       ) {
         return recommendedDinner;
       }
       return prev;
     });
-  }, [tournament.city, tournament.hotel.address, dinnerAnchorAddress, games, activeDynamic]);
+  }, [activeDynamic]);
 
   const [vaultTournaments, setVaultTournaments] = useState<VaultTournament[]>([]);
 
@@ -6700,11 +6703,21 @@ function RunSheetContent({
                       </a>
                     </div>
                   ))
+                ) : isLoadingDynamicFuel ? (
+                  <div className="space-y-2" aria-label="Loading quick-lunch spots">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] flex items-center justify-between gap-3 animate-pulse">
+                        <div className="space-y-2 flex-1 min-w-0">
+                          <div className="h-3.5 w-44 rounded bg-[#E6E0D6]" />
+                          <div className="h-3 w-64 max-w-full rounded bg-[#EFECE6]" />
+                        </div>
+                        <div className="h-7 w-14 rounded-lg bg-[#E6E0D6] shrink-0" />
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
-                    {isLoadingDynamicFuel
-                      ? `Finding top quick-lunch spots near ${primarySatVenueLabel}...`
-                      : `No quick-lunch spots loaded yet for ${primarySatVenueLabel}.`}
+                    No quick-lunch spots loaded yet for {primarySatVenueLabel}.
                   </div>
                 )}
               </div>
@@ -6973,11 +6986,23 @@ function RunSheetContent({
 
               <div className="space-y-2.5 pt-0.5">
                 {options.length === 0 ? (
-                  <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
-                    {isLoadingDynamicFuel
-                      ? `Finding top team dinner spots near ${primarySatVenueLabel}...`
-                      : `No team dinner spots loaded yet for ${primarySatVenueLabel}.`}
-                  </div>
+                  isLoadingDynamicFuel ? (
+                    <div className="space-y-2.5" aria-label="Loading team dinner spots">
+                      {[0, 1, 2, 3].map((idx) => (
+                        <div key={idx} className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] flex items-center justify-between gap-3 animate-pulse">
+                          <div className="space-y-2 flex-1 min-w-0">
+                            <div className="h-4 w-48 rounded bg-[#E6E0D6]" />
+                            <div className="h-3 w-60 max-w-full rounded bg-[#EFECE6]" />
+                          </div>
+                          <div className="h-8 w-20 rounded-lg bg-[#E6E0D6] shrink-0" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
+                      No team dinner spots loaded yet for {primarySatVenueLabel}.
+                    </div>
+                  )
                 ) : options.map(option => {
                   const totalVotes = totalPollVotes;
                   const isWinner = totalVotes > 0 && winningOption?.id === option.id;
@@ -7218,12 +7243,22 @@ function RunSheetContent({
                   </a>
                 </div>
               ))
+            ) : isLoadingDynamicFuel ? (
+              <div className="space-y-2" aria-label="Loading coffee spots">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] flex items-center justify-between gap-3 animate-pulse">
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="h-3.5 w-40 rounded bg-[#E6E0D6]" />
+                      <div className="h-3 w-56 max-w-full rounded bg-[#EFECE6]" />
+                    </div>
+                    <div className="h-7 w-14 rounded-lg bg-[#E6E0D6] shrink-0" />
+                  </div>
+                ))}
+              </div>
             ) : (
               <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] space-y-2.5">
                 <div className="text-xs text-slate-600 font-semibold">
-                  {isLoadingDynamicFuel
-                    ? `Finding top coffee & pit stops near ${primarySatVenueLabel}...`
-                    : `No coffee spots loaded yet for ${primarySatVenueLabel}.`}
+                  No coffee spots loaded yet for {primarySatVenueLabel}.
                 </div>
                 <button
                   type="button"

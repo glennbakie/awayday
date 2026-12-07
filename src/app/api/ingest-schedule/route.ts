@@ -5,7 +5,11 @@ import {
   computeTravelCorridor,
   getCityFuelAndFoodRecommendations,
 } from "@/lib/corridor-engine";
-import { generateDynamicVenueFuel } from "@/lib/venue-fuel";
+import {
+  buildVenueFuelKey,
+  generateDynamicVenueFuel,
+  saveVenueFuelToSupabase,
+} from "@/lib/venue-fuel";
 import { mergeAndDedupeGames, applyPartialTextPatchToGames, resolveVenueCity, inferCityFromContext } from "@/lib/parse-schedule";
 
 export interface ExtractedGame {
@@ -421,13 +425,7 @@ export async function POST(req: NextRequest) {
           ? `${userPrompt}\n\nBATCH INSTRUCTION: This batch contains ${batchParts.length} images. Extract EVERY SINGLE game shown in these ${batchParts.length} images without skipping or deduplicating distinct opponents/times.`
           : userPrompt;
 
-      const candidateModels = [
-        "gemini-3.1-flash-lite",
-        "gemini-flash-lite-latest",
-        "gemini-3-flash-preview",
-        "gemini-3.1-flash-lite-preview",
-        "gemini-flash-latest",
-      ];
+      const candidateModels = ["gemini-2.5-flash"];
       let sawTransient = false;
 
       const tryModel = async (candidateKey: string, modelName: string) => {
@@ -948,7 +946,7 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    let fuelRecommendations = getCityFuelAndFoodRecommendations(
+    const corridorFuel = getCityFuelAndFoodRecommendations(
       resolvedCity,
       hotelPayload.address,
       {
@@ -959,35 +957,20 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    if (
-      fuelRecommendations.quickLunchSpots.length === 0 ||
-      fuelRecommendations.dinnerSpots.length === 0
-    ) {
-      const dynamicFuel = await generateDynamicVenueFuel({
-        venueName: gamesOut[0]?.venueName,
-        venueAddress: gamesOut[0]?.venueAddress,
-        city: resolvedCity,
-        hotelName: hotelPayload.name,
-        hotelAddress: hotelPayload.address,
-      });
-      if (dynamicFuel) {
-        fuelRecommendations = {
-          ...fuelRecommendations,
-          quickLunchSpots:
-            fuelRecommendations.quickLunchSpots.length > 0
-              ? fuelRecommendations.quickLunchSpots
-              : dynamicFuel.quickLunchSpots,
-          dinnerSpots:
-            fuelRecommendations.dinnerSpots.length > 0
-              ? fuelRecommendations.dinnerSpots
-              : dynamicFuel.dinnerSpots,
-          coffeeSpots:
-            fuelRecommendations.coffeeSpots.length > 0
-              ? fuelRecommendations.coffeeSpots
-              : dynamicFuel.coffeeSpots,
-        };
-      }
-    }
+    const dynamicFuel = await generateDynamicVenueFuel({
+      venueName: gamesOut[0]?.venueName,
+      venueAddress: gamesOut[0]?.venueAddress,
+      city: resolvedCity,
+      hotelName: hotelPayload.name,
+      hotelAddress: hotelPayload.address,
+    });
+
+    const fuelRecommendations = {
+      corridorFoodSpots: corridorFuel.corridorFoodSpots,
+      quickLunchSpots: dynamicFuel?.quickLunchSpots || [],
+      dinnerSpots: dynamicFuel?.dinnerSpots || [],
+      coffeeSpots: dynamicFuel?.coffeeSpots || [],
+    };
 
     const tournamentObject = {
       name: resolvedTournamentName,
@@ -1030,6 +1013,16 @@ export async function POST(req: NextRequest) {
           },
           { onConflict: "share_slug" }
         );
+
+        if (dynamicFuel) {
+          const fuelKey = buildVenueFuelKey({
+            city: resolvedCity,
+            venueName: gamesOut[0]?.venueName,
+            hotelAddress: hotelPayload.address,
+            venueAddress: gamesOut[0]?.venueAddress,
+          });
+          await saveVenueFuelToSupabase(slug, fuelKey, dynamicFuel, String(tourneyRow.id));
+        }
       }
     } catch (dbErr) {
       console.warn("Supabase persistence fallback (non-fatal):", dbErr);

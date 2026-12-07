@@ -72,6 +72,7 @@ export async function GET(
     // status, teamScore, opponentScore, jerseyColor), and fall back to `games` table rows if empty.
     let rawGameRows: any[] = [];
     let stateMeta: { city?: string; dates?: string; hotel?: any } | null = null;
+    let cachedVenueFuel: any = null;
     const jsonGames =
       resolvedTourney?.schedule_json ||
       resolvedTourney?.games ||
@@ -105,6 +106,31 @@ export async function GET(
         }
       } catch {
         // Ignore state lookup errors
+      }
+
+      try {
+        const { data: fuelRow } = await dbClient
+          .from("venue_alerts")
+          .select("content")
+          .eq("tournament_id", resolvedTourney.id)
+          .eq("title", "__awayday_venue_fuel__")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (fuelRow?.content) {
+          const parsedFuel = JSON.parse(fuelRow.content);
+          if (
+            parsedFuel &&
+            Array.isArray(parsedFuel.quickLunchSpots) &&
+            parsedFuel.quickLunchSpots.length > 0 &&
+            Array.isArray(parsedFuel.dinnerSpots) &&
+            parsedFuel.dinnerSpots.length > 0
+          ) {
+            cachedVenueFuel = parsedFuel;
+          }
+        }
+      } catch {
+        // Ignore venue fuel lookup errors
       }
     }
 
@@ -267,6 +293,7 @@ export async function GET(
       trip: tripRow || null,
       games: normalizedGames,
       schedulePending,
+      venueFuel: cachedVenueFuel,
     });
   } catch (err: any) {
     console.error("Error in GET /api/tournaments/[slug]:", err);

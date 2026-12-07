@@ -43,7 +43,7 @@ export async function parseAndSaveSchedule(formData: FormData): Promise<ParseSch
     }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-flash-latest',
+      model: 'gemini-2.5-flash',
       contents: promptParts,
       config: {
         responseMimeType: 'application/json',
