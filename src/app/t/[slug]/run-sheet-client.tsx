@@ -4131,10 +4131,10 @@ function RunSheetContent({
         ((lunchGameNext.tipOffMinutes ?? 900) - (lunchGameNext.warmupBufferMin || 30)) % 1440
       )
     : game1EndMinutes;
-  const game2EndMinutes = ((lastDay1Game.tipOffMinutes ?? 1080) + 75) % 1440;
-
-  // Evening block reference: 9:30 PM (1290 mins) wind-down / hotel return
-  const eveningEndMinutes = Math.min(1410, Math.max(1290, game2EndMinutes + 60));
+  // Post-final-game pack-up buffer (+30m after ~60m game) and 2.5h (150m) sit-down team dinner window
+  const lastGameEndMinutes = (lastDay1Game.tipOffMinutes ?? 1080) + 60;
+  const dinnerStartMinutes = lastGameEndMinutes + 30;
+  const eveningEndMinutes = dinnerStartMinutes + 150;
 
   // LUNCH vs DINNER DETERMINATION
   const gapMidpointMinutes = Math.floor((game1EndMinutes + game2WarmupMinutes) / 2);
@@ -4142,7 +4142,7 @@ function RunSheetContent({
   const isLunch = manualMealMode === "auto" ? autoIsLunch : manualMealMode === "lunch";
 
   // Context-aware downtime calculations based on mode:
-  const activeWindowStart = isLunch ? game1EndMinutes : game2EndMinutes;
+  const activeWindowStart = isLunch ? game1EndMinutes : dinnerStartMinutes;
   const activeWindowEnd = isLunch ? game2WarmupMinutes : eveningEndMinutes;
   const totalWindowMinutes = Math.max(0, activeWindowEnd - activeWindowStart);
   const windowHours = Math.floor(totalWindowMinutes / 60);
