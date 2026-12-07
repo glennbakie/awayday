@@ -5872,9 +5872,10 @@ function RunSheetContent({
                             href={getMapsUrl(heroVenueMapsQuery)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors truncate"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#d6d3cd] bg-[#f7f5f0] px-3 py-1 text-xs font-semibold text-[#1e293b] shadow-2xs transition hover:bg-[#efece4] active:scale-[0.98] shrink-0"
                           >
-                            Check live traffic
+                            <Navigation className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                            <span>Check live traffic</span>
                           </a>
                         </div>
                       )}
@@ -6549,9 +6550,10 @@ function RunSheetContent({
                             href={mapsUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="italic text-[#6B7280] hover:text-[#0F1E36] transition-colors"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#d6d3cd] bg-[#f7f5f0] px-3 py-1 text-xs font-semibold text-[#1e293b] shadow-2xs transition hover:bg-[#efece4] active:scale-[0.98] shrink-0"
                           >
-                            Check live traffic
+                            <Navigation className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                            <span>Check live traffic</span>
                           </a>
                         </div>
                       )}
