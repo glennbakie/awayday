@@ -10,6 +10,7 @@ import {
   generateDynamicVenueFuel,
   saveVenueFuelToSupabase,
 } from "@/lib/venue-fuel";
+import { generateContentWithAutoModel } from "@/lib/gemini-model";
 import { mergeAndDedupeGames, applyPartialTextPatchToGames, resolveVenueCity, inferCityFromContext } from "@/lib/parse-schedule";
 
 export const maxDuration = 60;
@@ -435,24 +436,14 @@ export async function POST(req: NextRequest) {
           ? `${userPrompt}\n\nBATCH INSTRUCTION: This batch contains ${batchParts.length} images. Extract EVERY SINGLE game shown in these ${batchParts.length} images without skipping or deduplicating distinct opponents/times.`
           : userPrompt;
 
-      const candidateModels = ["gemini-2.5-flash"];
       let sawTransient = false;
 
-      const tryModel = async (candidateKey: string, modelName: string) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 45000);
+      const tryKey = async (candidateKey: string) => {
         try {
           const ai = new GoogleGenAI({ apiKey: candidateKey });
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            controller.signal.addEventListener(
-              "abort",
-              () => reject(new Error("Gemini Vision request timeout after 45000ms")),
-              { once: true }
-            );
-          });
-          const response = await Promise.race([
-            ai.models.generateContent({
-              model: modelName,
+          const response = await generateContentWithAutoModel(
+            ai,
+            {
               contents: [
                 {
                   role: "user",
@@ -460,15 +451,14 @@ export async function POST(req: NextRequest) {
                 },
               ],
               config: {
-                abortSignal: controller.signal,
                 systemInstruction,
                 maxOutputTokens: 8192,
                 responseMimeType: "application/json",
                 responseSchema,
               },
-            }),
-            timeoutPromise,
-          ]);
+            },
+            { timeoutMs: 45000 }
+          );
 
           if (response.text) {
             return JSON.parse(response.text) as ParsedSchedulePayload;
@@ -481,26 +471,20 @@ export async function POST(req: NextRequest) {
           if (!lastGeminiError || !/PERMISSION_DENIED.*Permission denied on the service/i.test(errMsg)) {
             lastGeminiError = errMsg;
           }
-          console.warn(`Gemini ${modelName} attempt failed, failing over:`, errMsg.slice(0, 180));
-        } finally {
-          clearTimeout(timeoutId);
+          console.warn("Gemini auto-model attempt failed, failing over:", errMsg.slice(0, 180));
         }
         return null;
       };
 
       for (const candidateKey of candidateKeys) {
-        for (const modelName of candidateModels) {
-          const result = await tryModel(candidateKey, modelName);
-          if (result) return result;
-        }
+        const result = await tryKey(candidateKey);
+        if (result) return result;
       }
 
       if (sawTransient && candidateKeys[0]) {
         await new Promise((r) => setTimeout(r, 500));
-        for (const modelName of candidateModels.slice(0, 2)) {
-          const retryResult = await tryModel(candidateKeys[0], modelName);
-          if (retryResult) return retryResult;
-        }
+        const retryResult = await tryKey(candidateKeys[0]);
+        if (retryResult) return retryResult;
       }
 
       try {

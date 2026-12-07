@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Generate dynamically via gemini-2.5-flash (single source of truth)
+    // 2. Generate dynamically via active discovered Gemini models (single source of truth)
     const dynamic = await generateDynamicVenueFuel({
       venueName,
       venueAddress,

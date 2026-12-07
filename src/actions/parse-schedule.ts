@@ -1,6 +1,7 @@
 'use server';
 
 import { ai } from '@/lib/gemini';
+import { generateContentWithAutoModel } from '@/lib/gemini-model';
 import { supabase } from '@/lib/supabase';
 import { addMinutes } from 'date-fns';
 
@@ -42,8 +43,7 @@ export async function parseAndSaveSchedule(formData: FormData): Promise<ParseSch
       promptParts.push({ text });
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const response = await generateContentWithAutoModel(ai, {
       contents: promptParts,
       config: {
         responseMimeType: 'application/json',

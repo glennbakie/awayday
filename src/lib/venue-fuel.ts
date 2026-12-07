@@ -1,8 +1,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { CityDiningSpot } from "@/lib/corridor-engine";
-
-export const VENUE_FUEL_MODEL = "gemini-2.5-flash" as const;
+import { generateContentWithAutoModel } from "@/lib/gemini-model";
 
 export interface DynamicVenueFuelInput {
   venueName?: string;
@@ -218,8 +217,7 @@ Return JSON with:
       required: ["name", "type", "distance", "note", "address"],
     };
 
-    const response = await ai.models.generateContent({
-      model: VENUE_FUEL_MODEL,
+    const response = await generateContentWithAutoModel(ai, {
       contents: prompt,
       config: {
         responseMimeType: "application/json",
