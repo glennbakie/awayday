@@ -78,6 +78,7 @@ function ClaimPageContent() {
   const [inputMode, setInputMode] = useState<"upload" | "text">("upload");
   const [rawText, setRawText] = useState("");
   const [isParsing, setIsParsing] = useState(false);
+  const [scanProgressText, setScanProgressText] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,11 +110,29 @@ function ClaimPageContent() {
     setParseError(null);
 
     try {
-      const sendBatch = async (batch: File[]): Promise<any[]> => {
+      let activeSlug = "";
+      let activeTournamentName = "";
+      let activeTeamName = targetTeam.trim();
+      let accumulatedGames: any[] = [];
+
+      const sendBatch = async (
+        batch: File[],
+        batchIndex: number,
+        totalBatches: number
+      ): Promise<any[]> => {
+        setScanProgressText(
+          totalBatches > 1
+            ? `Scanning batch ${batchIndex + 1} of ${totalBatches}...`
+            : "Reading game schedule, surfaces, and venues..."
+        );
+
         const formData = new FormData();
         batch.forEach((f) => formData.append("images", f));
-        if (targetTeam.trim()) {
-          formData.append("teamName", targetTeam.trim());
+        if (activeSlug) formData.append("slug", activeSlug);
+        if (activeTournamentName) formData.append("tournamentName", activeTournamentName);
+        if (activeTeamName) formData.append("teamName", activeTeamName);
+        if (accumulatedGames.length > 0) {
+          formData.append("existingGames", JSON.stringify(accumulatedGames));
         }
 
         const res = await fetch("/api/ingest-schedule", {
@@ -123,10 +142,8 @@ function ClaimPageContent() {
 
         if (!res.ok && batch.length > 1) {
           const mid = Math.ceil(batch.length / 2);
-          const [left, right] = await Promise.all([
-            sendBatch(batch.slice(0, mid)),
-            sendBatch(batch.slice(mid)),
-          ]);
+          const left = await sendBatch(batch.slice(0, mid), batchIndex, totalBatches);
+          const right = await sendBatch(batch.slice(mid), batchIndex, totalBatches);
           return [...left, ...right];
         }
 
@@ -143,9 +160,16 @@ function ClaimPageContent() {
             (res.status === 413
               ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
               : res.status === 504
-                ? "Server timed out while scanning screenshots (HTTP 504)."
+                ? `Server timed out on batch ${batchIndex + 1} of ${totalBatches} (HTTP 504).`
                 : rawBody.trim().slice(0, 220) || `Could not read schedule file (HTTP ${res.status}).`);
           throw new Error(detail);
+        }
+
+        if (!activeSlug && data.slug) activeSlug = data.slug;
+        if (!activeTournamentName && data.tournamentName) activeTournamentName = data.tournamentName;
+        if (!activeTeamName && data.teamName) activeTeamName = data.teamName;
+        if (Array.isArray(data.games) && data.games.length > 0) {
+          accumulatedGames = [...accumulatedGames, ...data.games];
         }
         return [data];
       };
@@ -154,19 +178,16 @@ function ClaimPageContent() {
         selectedFiles.map((f) => compressImageForVision(f, 1400, 0.78))
       );
 
-      const BATCH_SIZE = 4;
+      const BATCH_SIZE = 3;
       const batches: File[][] = [];
       for (let i = 0; i < compressedFiles.length; i += BATCH_SIZE) {
         batches.push(compressedFiles.slice(i, i + BATCH_SIZE));
       }
 
       const allBatchResponses: any[] = [];
-      for (let i = 0; i < batches.length; i += 2) {
-        const concurrentPair = batches.slice(i, i + 2);
-        const pairResults = await Promise.all(concurrentPair.map(sendBatch));
-        for (const r of pairResults) {
-          allBatchResponses.push(...r);
-        }
+      for (let i = 0; i < batches.length; i++) {
+        const batchResults = await sendBatch(batches[i], i, batches.length);
+        allBatchResponses.push(...batchResults);
       }
 
       const allGames: ExtractedClaimGame[] = [];
@@ -232,6 +253,7 @@ function ClaimPageContent() {
       return null;
     } finally {
       setIsParsing(false);
+      setScanProgressText(null);
     }
   };
 
@@ -786,7 +808,7 @@ function ClaimPageContent() {
               >
                 <Loader2 className="w-5 h-5 text-[#0F2942] animate-spin shrink-0" aria-hidden="true" />
                 <span className="text-xs font-extrabold text-[#0B192C]">
-                  Reading game schedule, surfaces, and venues...
+                  {scanProgressText || "Reading game schedule, surfaces, and venues..."}
                 </span>
               </div>
             )}

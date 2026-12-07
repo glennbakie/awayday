@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
     const rawTeamNameInput = (formData.get("teamName") as string | null)?.trim() || "";
     const teamName = isGenericPlaceholderTeam(rawTeamNameInput) ? "Ottawa Elite U16" : rawTeamNameInput;
     const tournamentNameInput = (formData.get("tournamentName") as string | null)?.trim() || "";
+    const requestedSlug = (formData.get("slug") as string | null)?.trim() || "";
     const existingGamesRaw = (formData.get("existingGames") as string | null)?.trim() || "";
     let existingGamesContext: any[] = [];
     if (existingGamesRaw) {
@@ -924,7 +925,7 @@ export async function POST(req: NextRequest) {
       checkoutTime: parsed.hotel?.checkoutTime?.trim() || "",
     };
 
-    const slug = buildUniqueSlug(resolvedTournamentName, shortCity, resolvedTeamName);
+    const slug = requestedSlug || buildUniqueSlug(resolvedTournamentName, shortCity, resolvedTeamName);
 
     const corridorPlan = computeTravelCorridor(
       "Ottawa, ON",

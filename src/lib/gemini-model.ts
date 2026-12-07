@@ -1,6 +1,7 @@
 import type { GoogleGenAI } from "@google/genai";
 
 const MODEL_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const FAST_PRIMARY_MODEL = "gemini-3.5-flash-lite";
 
 const EXCLUDED_ENDPOINT_RE =
   /(embedding|imagen|veo|tts|live|audio|image|robotics|computer-use|deep-research|aqa)/i;
@@ -213,10 +214,31 @@ export async function generateContentWithAutoModel(
     return { sawNotFound };
   };
 
-  const initialCandidates = await getOrderedGeminiCandidateModels(ai);
+  const now = Date.now();
+  const hasWarmCache =
+    cachedModelList &&
+    cachedModelList.models.length > 0 &&
+    now - cachedModelList.fetchedAt < MODEL_CACHE_TTL_MS;
+
+  // On cold starts, try the fast known-good primary model directly without
+  // paying for an extra `ai.models.list()` round-trip. Only fall back to
+  // dynamic `ai.models.list()` discovery if the primary model fails/404s.
+  if (!hasWarmCache) {
+    const fastAttempt = await runCandidates([FAST_PRIMARY_MODEL]);
+    if (fastAttempt && !("sawNotFound" in fastAttempt)) {
+      return fastAttempt;
+    }
+  }
+
+  const initialCandidates = await getOrderedGeminiCandidateModels(ai, {
+    bypassCache: !hasWarmCache,
+  });
   if (initialCandidates.length === 0) {
-    throw new Error(
-      "No active Gemini generateContent models discovered via ai.models.list()."
+    throw (
+      lastError ||
+      new Error(
+        "No active Gemini generateContent models discovered via ai.models.list()."
+      )
     );
   }
 

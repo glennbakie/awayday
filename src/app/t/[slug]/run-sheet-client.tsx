@@ -1150,6 +1150,7 @@ function RunSheetContent({
   const [ingestMode, setIngestMode] = useState<"screenshots" | "text">("screenshots");
   const [ingestImages, setIngestImages] = useState<Array<{ id: string; file: File; previewUrl: string }>>([]);
   const [isAnalyzingScreenshots, setIsAnalyzingScreenshots] = useState(false);
+  const [scanProgressText, setScanProgressText] = useState<string | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [ingestRawText, setIngestRawText] = useState("");
   const [parsedPreviewGames, setParsedPreviewGames] = useState<Game[] | null>(null);
@@ -3317,46 +3318,117 @@ function RunSheetContent({
     setIsAnalyzingScreenshots(true);
 
     try {
-      const formData = new FormData();
-      formData.append("text", trimmedText);
-      if (ingestImages.length > 0) {
-        const compressed = await Promise.all(
-          ingestImages.map((item) => compressImageForVision(item.file, 1400, 0.78))
-        );
-        compressed.forEach((f) => formData.append("images", f));
-      }
-      if (ingestModalMode === "create") {
-        if (newSheetName.trim()) {
-          formData.append("tournamentName", newSheetName.trim());
-          formData.append("teamName", newSheetName.trim());
+      const CHUNK_SIZE = 3;
+      const compressedAll =
+        ingestImages.length > 0
+          ? await Promise.all(
+              ingestImages.map((item) => compressImageForVision(item.file, 1400, 0.78))
+            )
+          : [];
+
+      const chunks: File[][] =
+        compressedAll.length > 0
+          ? Array.from(
+              { length: Math.ceil(compressedAll.length / CHUNK_SIZE) },
+              (_, idx) => compressedAll.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE)
+            )
+          : [[]];
+
+      let activeSlug = ingestModalMode === "create" ? "" : slug;
+      let activeTournamentName =
+        ingestModalMode === "create" ? newSheetName.trim() : tournament.name;
+      let activeTeamName =
+        ingestModalMode === "create" ? newSheetName.trim() : tournament.teamName;
+      let accumulatedGames: any[] = isUpdatingExistingSheet ? [...games] : [];
+      let mergedData: any = null;
+      const allExtracted: any[] = [];
+
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const chunkFiles = chunks[chunkIdx];
+        if (chunks.length > 1) {
+          setScanProgressText(`Scanning batch ${chunkIdx + 1} of ${chunks.length}...`);
+        } else {
+          setScanProgressText("Scanning schedule...");
         }
-      } else {
-        formData.append("teamName", tournament.teamName);
-        formData.append("tournamentName", tournament.name);
-        if (isUpdatingExistingSheet) {
-          formData.append("existingGames", JSON.stringify(games));
+
+        const formData = new FormData();
+        if (chunkIdx === 0 && trimmedText) {
+          formData.append("text", trimmedText);
+        }
+        chunkFiles.forEach((f) => formData.append("images", f));
+        if (activeSlug) {
+          formData.append("slug", activeSlug);
+        }
+        if (activeTournamentName) {
+          formData.append("tournamentName", activeTournamentName);
+        }
+        if (activeTeamName) {
+          formData.append("teamName", activeTeamName);
+        }
+        if (accumulatedGames.length > 0 && (isUpdatingExistingSheet || chunkIdx > 0)) {
+          formData.append("existingGames", JSON.stringify(accumulatedGames));
+        }
+
+        const res = await fetch("/api/ingest-schedule", {
+          method: "POST",
+          body: formData,
+        });
+        const rawBody = await res.text().catch(() => "");
+        let data: any = null;
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          data = null;
+        }
+
+        if (!res.ok || !data?.success) {
+          if (ingestImages.length > 0 && !trimmedText) {
+            const serverDetail =
+              data?.error ||
+              (res.status === 413
+                ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+                : res.status === 504
+                  ? `Server timed out on batch ${chunkIdx + 1} of ${chunks.length} (HTTP 504).`
+                  : rawBody.trim().slice(0, 220) || `HTTP ${res.status} ${res.statusText}`);
+            setIngestError(serverDetail);
+            return;
+          }
+          break;
+        }
+
+        if (!activeSlug && data.slug) activeSlug = data.slug;
+        if (!activeTournamentName && data.tournamentName) activeTournamentName = data.tournamentName;
+        if (!activeTeamName && data.teamName) activeTeamName = data.teamName;
+
+        if (!mergedData) {
+          mergedData = { ...data };
+        } else {
+          mergedData = {
+            ...mergedData,
+            slug: activeSlug || mergedData.slug,
+            tournamentName: mergedData.tournamentName || data.tournamentName,
+            teamName: mergedData.teamName || data.teamName,
+            city: mergedData.city || data.city,
+            dates: mergedData.dates || data.dates,
+            hotel: mergedData.hotel?.name ? mergedData.hotel : data.hotel || mergedData.hotel,
+          };
+        }
+
+        if (Array.isArray(data.games) && data.games.length > 0) {
+          allExtracted.push(...data.games);
+          accumulatedGames = dedupeAndCleanGames(allExtracted);
         }
       }
 
-      const res = await fetch("/api/ingest-schedule", {
-        method: "POST",
-        body: formData,
-      });
-      const rawBody = await res.text().catch(() => "");
-      let data: any = null;
-      try {
-        data = rawBody ? JSON.parse(rawBody) : null;
-      } catch {
-        data = null;
-      }
-      if (res.ok && data?.success && Array.isArray(data.games) && data.games.length > 0) {
-        const hasRealApiGames = data.games.some(
+      const finalGames = dedupeAndCleanGames(allExtracted);
+      if (mergedData && finalGames.length > 0) {
+        const hasRealApiGames = finalGames.some(
           (g: any) => !g?.isPlaceholder && !/tbd|pending/i.test(String(g?.opponent || ""))
         );
         if (ingestModalMode === "create") {
-          setPendingCreateMeta(data);
+          setPendingCreateMeta({ ...mergedData, games: finalGames });
         } else if (!isUpdatingExistingSheet) {
-          applyExtractedTournamentFromApi(data);
+          applyExtractedTournamentFromApi({ ...mergedData, games: finalGames });
         }
 
         if (isUpdatingExistingSheet && !hasRealApiGames) {
@@ -3369,19 +3441,8 @@ function RunSheetContent({
           return;
         }
 
-        const mapped = mapExtractedGamesFromApi(dedupeAndCleanGames(data.games), data);
+        const mapped = mapExtractedGamesFromApi(finalGames, mergedData);
         setParsedPreviewGames(mapped);
-        return;
-      }
-      if (!res.ok && ingestImages.length > 0 && !trimmedText) {
-        const serverDetail =
-          data?.error ||
-          (res.status === 413
-            ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
-            : res.status === 504
-              ? "Server timed out while scanning screenshots (HTTP 504)."
-              : rawBody.trim().slice(0, 220) || `HTTP ${res.status} ${res.statusText}`);
-        setIngestError(serverDetail);
         return;
       }
     } catch (err: any) {
@@ -3392,6 +3453,7 @@ function RunSheetContent({
       // Fallback to local line parser if API call fails on raw text
     } finally {
       setIsAnalyzingScreenshots(false);
+      setScanProgressText(null);
     }
 
     const lines = trimmedText
@@ -3553,46 +3615,86 @@ function RunSheetContent({
       const compressed = await Promise.all(
         Array.from(files).map((file) => compressImageForVision(file, 1400, 0.78))
       );
-      const formData = new FormData();
-      compressed.forEach((file) => {
-        formData.append("images", file);
-      });
-      formData.append("teamName", tournament.teamName);
-      formData.append("tournamentName", tournament.name);
-
-      const res = await fetch("/api/ingest-schedule", {
-        method: "POST",
-        body: formData,
-      });
-
-      const rawBody = await res.text().catch(() => "");
-      let data: any = null;
-      try {
-        data = rawBody ? JSON.parse(rawBody) : null;
-      } catch {
-        data = null;
-      }
-      if (!res.ok || !data?.success) {
-        const detail =
-          data?.error ||
-          (res.status === 413
-            ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
-            : res.status === 504
-              ? "Server timed out while scanning screenshots (HTTP 504)."
-              : rawBody.trim().slice(0, 220) || `Failed to analyze uploaded schedule (HTTP ${res.status}).`);
-        throw new Error(detail);
+      const CHUNK_SIZE = 3;
+      const chunks: File[][] = [];
+      for (let i = 0; i < compressed.length; i += CHUNK_SIZE) {
+        chunks.push(compressed.slice(i, i + CHUNK_SIZE));
       }
 
-      applyExtractedTournamentFromApi(data);
-      const extracted = Array.isArray(data.games) ? data.games : [];
-      const mappedGames = mapExtractedGamesFromApi(extracted, data);
-      setGames(mappedGames);
-      await broadcastGamesSync(mappedGames);
+      let activeSlug = slug;
+      let mergedData: any = null;
+      const allExtracted: any[] = [];
+
+      for (let idx = 0; idx < chunks.length; idx++) {
+        setScanProgressText(
+          chunks.length > 1
+            ? `Scanning batch ${idx + 1} of ${chunks.length}...`
+            : "Scanning schedule..."
+        );
+        const formData = new FormData();
+        chunks[idx].forEach((file) => {
+          formData.append("images", file);
+        });
+        if (activeSlug) formData.append("slug", activeSlug);
+        formData.append("teamName", tournament.teamName);
+        formData.append("tournamentName", tournament.name);
+        if (allExtracted.length > 0) {
+          formData.append("existingGames", JSON.stringify(dedupeAndCleanGames(allExtracted)));
+        }
+
+        const res = await fetch("/api/ingest-schedule", {
+          method: "POST",
+          body: formData,
+        });
+
+        const rawBody = await res.text().catch(() => "");
+        let data: any = null;
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          data = null;
+        }
+        if (!res.ok || !data?.success) {
+          const detail =
+            data?.error ||
+            (res.status === 413
+              ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+              : res.status === 504
+                ? `Server timed out on batch ${idx + 1} of ${chunks.length} (HTTP 504).`
+                : rawBody.trim().slice(0, 220) || `Failed to analyze uploaded schedule (HTTP ${res.status}).`);
+          throw new Error(detail);
+        }
+
+        if (!activeSlug && data.slug) activeSlug = data.slug;
+        if (!mergedData) {
+          mergedData = { ...data };
+        } else {
+          mergedData = {
+            ...mergedData,
+            slug: activeSlug || mergedData.slug,
+            city: mergedData.city || data.city,
+            dates: mergedData.dates || data.dates,
+            hotel: mergedData.hotel?.name ? mergedData.hotel : data.hotel || mergedData.hotel,
+          };
+        }
+        if (Array.isArray(data.games)) {
+          allExtracted.push(...data.games);
+        }
+      }
+
+      if (mergedData) {
+        applyExtractedTournamentFromApi(mergedData);
+        const deduped = dedupeAndCleanGames(allExtracted);
+        const mappedGames = mapExtractedGamesFromApi(deduped, mergedData);
+        setGames(mappedGames);
+        await broadcastGamesSync(mappedGames);
+      }
     } catch (err: any) {
       console.error("Schedule upload error:", err);
       setIngestError(err?.message || "Failed to process uploaded schedule.");
     } finally {
       setIsAnalyzingScreenshots(false);
+      setScanProgressText(null);
       e.target.value = "";
     }
   };
@@ -3607,25 +3709,45 @@ function RunSheetContent({
     setIngestError(null);
 
     try {
-      const sendBatch = async (batchFiles: File[]): Promise<any[]> => {
+      let activeSlug = ingestModalMode === "create" ? "" : slug;
+      let activeTournamentName =
+        ingestModalMode === "create" ? newSheetName.trim() : tournament.name;
+      let activeTeamName =
+        ingestModalMode === "create" ? newSheetName.trim() : tournament.teamName;
+      let accumulatedGames: any[] =
+        ingestModalMode !== "create" && !isSchedulePendingState && games.length > 0
+          ? [...games]
+          : [];
+
+      const sendBatch = async (
+        batchFiles: File[],
+        batchIndex: number,
+        totalBatches: number
+      ): Promise<any[]> => {
+        if (totalBatches > 1) {
+          setScanProgressText(`Scanning batch ${batchIndex + 1} of ${totalBatches}...`);
+        } else {
+          setScanProgressText("Scanning schedule...");
+        }
+
         const formData = new FormData();
         batchFiles.forEach((file) => {
           formData.append("images", file);
         });
-        if (ingestRawText.trim()) {
+        if (batchIndex === 0 && ingestRawText.trim()) {
           formData.append("text", ingestRawText.trim());
         }
-        if (ingestModalMode === "create") {
-          if (newSheetName.trim()) {
-            formData.append("tournamentName", newSheetName.trim());
-            formData.append("teamName", newSheetName.trim());
-          }
-        } else {
-          formData.append("teamName", tournament.teamName);
-          formData.append("tournamentName", tournament.name);
-          if (!isSchedulePendingState && games.length > 0) {
-            formData.append("existingGames", JSON.stringify(games));
-          }
+        if (activeSlug) {
+          formData.append("slug", activeSlug);
+        }
+        if (activeTournamentName) {
+          formData.append("tournamentName", activeTournamentName);
+        }
+        if (activeTeamName) {
+          formData.append("teamName", activeTeamName);
+        }
+        if (accumulatedGames.length > 0) {
+          formData.append("existingGames", JSON.stringify(accumulatedGames));
         }
 
         const res = await fetch("/api/ingest-schedule", {
@@ -3635,10 +3757,8 @@ function RunSheetContent({
 
         if (!res.ok && batchFiles.length > 1) {
           const mid = Math.ceil(batchFiles.length / 2);
-          const [left, right] = await Promise.all([
-            sendBatch(batchFiles.slice(0, mid)),
-            sendBatch(batchFiles.slice(mid)),
-          ]);
+          const left = await sendBatch(batchFiles.slice(0, mid), batchIndex, totalBatches);
+          const right = await sendBatch(batchFiles.slice(mid), batchIndex, totalBatches);
           return [...left, ...right];
         }
 
@@ -3655,10 +3775,18 @@ function RunSheetContent({
             (res.status === 413
               ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
               : res.status === 504
-                ? "Server timed out while scanning screenshots (HTTP 504)."
+                ? `Server timed out on batch ${batchIndex + 1} of ${totalBatches} (HTTP 504).`
                 : rawBody.trim().slice(0, 220) || `Failed to analyze schedule screenshots (HTTP ${res.status}).`);
           throw new Error(detail);
         }
+
+        if (!activeSlug && data.slug) activeSlug = data.slug;
+        if (!activeTournamentName && data.tournamentName) activeTournamentName = data.tournamentName;
+        if (!activeTeamName && data.teamName) activeTeamName = data.teamName;
+        if (Array.isArray(data.games) && data.games.length > 0) {
+          accumulatedGames = dedupeAndCleanGames([...accumulatedGames, ...data.games]);
+        }
+
         return [data];
       };
 
@@ -3666,19 +3794,18 @@ function RunSheetContent({
         ingestImages.map((item) => compressImageForVision(item.file, 1400, 0.78))
       );
 
-      const BATCH_SIZE = 4;
+      const BATCH_SIZE = 3;
       const batches: File[][] = [];
       for (let i = 0; i < compressedFiles.length; i += BATCH_SIZE) {
         batches.push(compressedFiles.slice(i, i + BATCH_SIZE));
       }
 
+      // Send chunks sequentially so Chunk 1 initializes the slug and each
+      // subsequent chunk merges into the same run-sheet without hitting 504 timeouts.
       const allBatchResponses: any[] = [];
-      for (let i = 0; i < batches.length; i += 2) {
-        const concurrentPair = batches.slice(i, i + 2);
-        const pairResults = await Promise.all(concurrentPair.map(sendBatch));
-        for (const r of pairResults) {
-          allBatchResponses.push(...r);
-        }
+      for (let i = 0; i < batches.length; i++) {
+        const batchResults = await sendBatch(batches[i], i, batches.length);
+        allBatchResponses.push(...batchResults);
       }
 
       const allExtracted: any[] = [];
@@ -3729,6 +3856,7 @@ function RunSheetContent({
       setIngestError(err?.message || "Failed to analyze schedule screenshots.");
     } finally {
       setIsAnalyzingScreenshots(false);
+      setScanProgressText(null);
     }
   };
 
@@ -8831,7 +8959,7 @@ function RunSheetContent({
                         Extracting game times, gyms, and jersey assignments...
                       </span>
                       <span className="text-[11px] text-slate-300 font-mono">
-                        Parsing your schedule screenshot(s)...
+                        {scanProgressText || "Parsing your schedule screenshot(s)..."}
                       </span>
                     </div>
                   </div>
@@ -8958,7 +9086,7 @@ function RunSheetContent({
                 >
                   {isAnalyzingScreenshots ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Analyzing...
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> {scanProgressText || "Analyzing..."}
                     </>
                   ) : (
                     <>
