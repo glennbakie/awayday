@@ -653,13 +653,13 @@ export function parseTipOffTimestamp(isoStr?: string): {
 }
 
 /**
- * Downscales an image File on a <canvas> to max dimension 1100px (JPEG, quality 0.78)
- * to shrink payload size by ~85% while keeping schedule text crisp.
+ * Downscales an image File on an offscreen <canvas> to max dimension 1400px (JPEG, quality 0.78)
+ * to shrink multi-screenshot payloads well under Vercel's 4.5 MB limit while keeping TeamLinkt OCR text crisp.
  * Non-image files (e.g. PDFs) are returned unchanged.
  */
 export async function compressImageForVision(
   file: File,
-  maxDim = 1100,
+  maxDim = 1400,
   quality = 0.78
 ): Promise<File> {
   if (typeof document === "undefined" || typeof window === "undefined") {

@@ -130,15 +130,28 @@ function ClaimPageContent() {
           return [...left, ...right];
         }
 
-        const data = await res.json().catch(() => null);
+        const rawBody = await res.text().catch(() => "");
+        let data: any = null;
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          data = null;
+        }
         if (!res.ok || !data?.success) {
-          throw new Error(data?.error || `Could not read schedule file (HTTP ${res.status}).`);
+          const detail =
+            data?.error ||
+            (res.status === 413
+              ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+              : res.status === 504
+                ? "Server timed out while scanning screenshots (HTTP 504)."
+                : rawBody.trim().slice(0, 220) || `Could not read schedule file (HTTP ${res.status}).`);
+          throw new Error(detail);
         }
         return [data];
       };
 
       const compressedFiles = await Promise.all(
-        selectedFiles.map((f) => compressImageForVision(f))
+        selectedFiles.map((f) => compressImageForVision(f, 1400, 0.78))
       );
 
       const BATCH_SIZE = 4;

@@ -3321,7 +3321,7 @@ function RunSheetContent({
       formData.append("text", trimmedText);
       if (ingestImages.length > 0) {
         const compressed = await Promise.all(
-          ingestImages.map((item) => compressImageForVision(item.file))
+          ingestImages.map((item) => compressImageForVision(item.file, 1400, 0.78))
         );
         compressed.forEach((f) => formData.append("images", f));
       }
@@ -3342,7 +3342,13 @@ function RunSheetContent({
         method: "POST",
         body: formData,
       });
-      const data = await res.json().catch(() => null);
+      const rawBody = await res.text().catch(() => "");
+      let data: any = null;
+      try {
+        data = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        data = null;
+      }
       if (res.ok && data?.success && Array.isArray(data.games) && data.games.length > 0) {
         const hasRealApiGames = data.games.some(
           (g: any) => !g?.isPlaceholder && !/tbd|pending/i.test(String(g?.opponent || ""))
@@ -3367,8 +3373,23 @@ function RunSheetContent({
         setParsedPreviewGames(mapped);
         return;
       }
-    } catch {
-      // Fallback to local line parser if API call fails
+      if (!res.ok && ingestImages.length > 0 && !trimmedText) {
+        const serverDetail =
+          data?.error ||
+          (res.status === 413
+            ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+            : res.status === 504
+              ? "Server timed out while scanning screenshots (HTTP 504)."
+              : rawBody.trim().slice(0, 220) || `HTTP ${res.status} ${res.statusText}`);
+        setIngestError(serverDetail);
+        return;
+      }
+    } catch (err: any) {
+      if (ingestImages.length > 0 && !trimmedText) {
+        setIngestError(err?.message || "Network error while uploading schedule screenshots.");
+        return;
+      }
+      // Fallback to local line parser if API call fails on raw text
     } finally {
       setIsAnalyzingScreenshots(false);
     }
@@ -3529,8 +3550,11 @@ function RunSheetContent({
     setIngestError(null);
 
     try {
+      const compressed = await Promise.all(
+        Array.from(files).map((file) => compressImageForVision(file, 1400, 0.78))
+      );
       const formData = new FormData();
-      Array.from(files).forEach((file) => {
+      compressed.forEach((file) => {
         formData.append("images", file);
       });
       formData.append("teamName", tournament.teamName);
@@ -3541,9 +3565,22 @@ function RunSheetContent({
         body: formData,
       });
 
-      const data = await res.json();
+      const rawBody = await res.text().catch(() => "");
+      let data: any = null;
+      try {
+        data = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        data = null;
+      }
       if (!res.ok || !data?.success) {
-        throw new Error(data?.error || "Failed to analyze uploaded schedule.");
+        const detail =
+          data?.error ||
+          (res.status === 413
+            ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+            : res.status === 504
+              ? "Server timed out while scanning screenshots (HTTP 504)."
+              : rawBody.trim().slice(0, 220) || `Failed to analyze uploaded schedule (HTTP ${res.status}).`);
+        throw new Error(detail);
       }
 
       applyExtractedTournamentFromApi(data);
@@ -3605,15 +3642,28 @@ function RunSheetContent({
           return [...left, ...right];
         }
 
-        const data = await res.json().catch(() => null);
+        const rawBody = await res.text().catch(() => "");
+        let data: any = null;
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          data = null;
+        }
         if (!res.ok || !data?.success) {
-          throw new Error(data?.error || `Failed to analyze schedule screenshots (HTTP ${res.status}).`);
+          const detail =
+            data?.error ||
+            (res.status === 413
+              ? "Upload payload exceeded 4.5 MB server limit (HTTP 413)."
+              : res.status === 504
+                ? "Server timed out while scanning screenshots (HTTP 504)."
+                : rawBody.trim().slice(0, 220) || `Failed to analyze schedule screenshots (HTTP ${res.status}).`);
+          throw new Error(detail);
         }
         return [data];
       };
 
       const compressedFiles = await Promise.all(
-        ingestImages.map((item) => compressImageForVision(item.file))
+        ingestImages.map((item) => compressImageForVision(item.file, 1400, 0.78))
       );
 
       const BATCH_SIZE = 4;

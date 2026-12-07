@@ -12,6 +12,8 @@ import {
 } from "@/lib/venue-fuel";
 import { mergeAndDedupeGames, applyPartialTextPatchToGames, resolveVenueCity, inferCityFromContext } from "@/lib/parse-schedule";
 
+export const maxDuration = 60;
+
 export interface ExtractedGame {
   day: string;          // e.g. "Saturday, Oct 24"
   dateStr: string;      // e.g. "2026-10-24"
@@ -306,14 +308,22 @@ export async function POST(req: NextRequest) {
       );
 
     const formatFriendlyVisionError = (rawErr: string | null): string => {
-      const msg = String(rawErr || "");
+      const msg = String(rawErr || "").trim();
+      if (/413|payload too large|entity too large/i.test(msg)) {
+        return `Upload too large for server limit (${msg}). Try fewer screenshots at once.`;
+      }
+      if (/timeout|aborted|504/i.test(msg)) {
+        return `Schedule scanner timed out while reading screenshots (${msg}). Please try again or upload in smaller batches.`;
+      }
       if (isBusyOrRateLimitedError(msg)) {
-        return "The schedule scanner is temporarily busy. Please wait 30 seconds and try again.";
+        return `The schedule scanner is temporarily busy (${msg}). Please wait 30 seconds and try again.`;
       }
       if (/401|403|PERMISSION_DENIED|API key/i.test(msg)) {
-        return "AI vision service authentication failed. Please check the configured API key.";
+        return `AI vision service authentication failed (${msg}).`;
       }
-      return "Unable to read the uploaded schedule screenshots right now. Please try again or paste raw schedule text.";
+      return msg
+        ? `Schedule scan failed: ${msg}`
+        : "Schedule scan failed with an unknown error. Please try again or paste raw schedule text.";
     };
 
     const callOpenAiFallback = async (
@@ -430,13 +440,13 @@ export async function POST(req: NextRequest) {
 
       const tryModel = async (candidateKey: string, modelName: string) => {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        const timeoutId = setTimeout(() => controller.abort(), 45000);
         try {
           const ai = new GoogleGenAI({ apiKey: candidateKey });
           const timeoutPromise = new Promise<never>((_, reject) => {
             controller.signal.addEventListener(
               "abort",
-              () => reject(new Error("Gemini Vision request timeout after 25000ms")),
+              () => reject(new Error("Gemini Vision request timeout after 45000ms")),
               { once: true }
             );
           });
@@ -957,13 +967,18 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    const dynamicFuel = await generateDynamicVenueFuel({
-      venueName: gamesOut[0]?.venueName,
-      venueAddress: gamesOut[0]?.venueAddress,
-      city: resolvedCity,
-      hotelName: hotelPayload.name,
-      hotelAddress: hotelPayload.address,
-    });
+    // Do NOT block multi-image schedule extraction waiting on dynamic venue fuel —
+    // the run-sheet page fetches and caches /api/venue-fuel asynchronously on mount.
+    const dynamicFuel =
+      imageFiles.length <= 1
+        ? await generateDynamicVenueFuel({
+            venueName: gamesOut[0]?.venueName,
+            venueAddress: gamesOut[0]?.venueAddress,
+            city: resolvedCity,
+            hotelName: hotelPayload.name,
+            hotelAddress: hotelPayload.address,
+          })
+        : null;
 
     const fuelRecommendations = {
       corridorFoodSpots: corridorFuel.corridorFoodSpots,
