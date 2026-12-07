@@ -11,6 +11,28 @@ export interface CorridorStop {
   googleMapsUrl: string;
 }
 
+export interface DynamicPitStop {
+  town: string;
+  highwayExit: string;
+  driveTimeFromOrigin: string;
+  category: string;
+  fuelAndCoffeeOptions?: string;
+  addressQuery?: string;
+}
+
+export interface DynamicTravelRoutePayload {
+  key: string;
+  origin: string;
+  destination: string;
+  destinationName?: string;
+  routeSummary: string;
+  distanceKm: number;
+  durationMinutes: number;
+  pitStops: DynamicPitStop[];
+  source?: string;
+  updatedAt?: string;
+}
+
 export interface TravelCorridorPlan {
   direction: CorridorDirection;
   origin: string;
@@ -26,6 +48,7 @@ export interface TravelCorridorPlan {
   recommendedDepartureLabel: string;
   departureContextNote: string;
   stops: CorridorStop[];
+  isDynamicRoute: boolean;
 }
 
 export interface CityDiningSpot {
@@ -50,22 +73,28 @@ export interface CityFuelRecommendations {
   coffeeSpots: CityDiningSpot[];
 }
 
+export function buildTravelRouteKey(origin: string, destination: string): string {
+  const normOrigin = (origin || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normDest = (destination || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return `${normOrigin}|${normDest}`;
+}
+
 export function getDynamicOriginPresets(
   teamHomeBase = "Ottawa, ON",
-  hostTournamentCity = "Oakville, ON"
+  hostTournamentCity = "Host City"
 ): string[] {
   const cleanHome = (teamHomeBase || "Ottawa, ON").trim();
   const baseCityName = cleanHome.split(",")[0].trim() || "Home";
   const normHome = cleanHome.toLowerCase();
 
   const westSuburb = normHome.includes("ottawa")
-    ? `${baseCityName} West (Kanata)`
-    : `${baseCityName} West Suburbs`;
+    ? "Kanata, ON"
+    : `${baseCityName} West`;
   const eastSuburb = normHome.includes("ottawa")
-    ? `${baseCityName} East (Orleans)`
-    : `${baseCityName} East Suburbs`;
+    ? "Orléans, ON"
+    : `${baseCityName} East`;
 
-  const cleanHost = (hostTournamentCity || "Oakville, ON")
+  const cleanHost = (hostTournamentCity || "Host City")
     .replace(/\s*\/.*$/, "")
     .trim();
 
@@ -78,17 +107,29 @@ export function getDynamicOriginPresets(
   ];
 }
 
-export const CORRIDOR_ORIGIN_PRESETS = getDynamicOriginPresets("Ottawa, ON", "Oakville, ON");
+export const CORRIDOR_ORIGIN_PRESETS = getDynamicOriginPresets("Ottawa, ON", "Host City");
 
-export function getGoogleMapsDeepLink(address: string): string {
-  const destinationQuery = encodeURIComponent(address);
-  return `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving`;
+export function getGoogleMapsDirectionsUrl(origin: string, destination: string): string {
+  const cleanOrigin = (origin || "").trim();
+  const cleanDest = (destination || "").trim();
+  const params = new URLSearchParams({
+    api: "1",
+    destination: cleanDest,
+    travelmode: "driving",
+  });
+  if (cleanOrigin) {
+    params.set("origin", cleanOrigin);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+export function getGoogleMapsDeepLink(address: string, origin?: string): string {
+  return getGoogleMapsDirectionsUrl(origin || "", address);
 }
 
 export function getGoogleMapsSearchUrl(address: string): string {
   const raw = (address || "").trim();
-  const withProvince = /\b(ON|QC|BC|AB|MB|NS|NB|NY|MI|OH|PA|IL|MA)\b/i.test(raw) ? raw : `${raw} ON`;
-  const tokens = withProvince
+  const tokens = raw
     .replace(/,/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -99,65 +140,31 @@ export function getGoogleMapsSearchUrl(address: string): string {
 }
 
 export function getCityFuelAndFoodRecommendations(
-  cityRaw = "Brampton, ON",
-  hotelAddress = "",
-  venueContext?: {
+  _cityRaw = "",
+  _hotelAddress = "",
+  _venueContext?: {
     venueName?: string;
     venueAddress?: string;
     venueCity?: string;
     hotelName?: string;
   }
 ): CityFuelRecommendations {
-  const venueCityText = (venueContext?.venueCity || venueContext?.venueAddress || venueContext?.venueName || cityRaw || "").toLowerCase();
-  const hotelCityText = (hotelAddress || cityRaw || "").toLowerCase();
-
-  const destLower = `${cityRaw} ${hotelCityText} ${venueCityText}`.toLowerCase();
-  const isShortHaulFromOttawa =
-    /\b(renfrew|arnprior|pembroke|petawawa|carleton\s*place|smiths\s*falls|perth|kemptville|ottawa|kanata|gatineau|cornwall|brockville|kingston|myfm\s*cent(?:re|er)|rci)\b/i.test(
-      destLower
-    );
-
-  const s1Addr = "1200 Division St, Kingston, ON K7K 6X4";
-  const s2Addr = "Port Hope ONroute Westbound, Hwy 401, Port Hope, ON";
-  const corridorFoodSpots: CorridorStop[] = isShortHaulFromOttawa
-    ? []
-    : [
-        {
-          id: "corridor-food-kingston",
-          title: "Kingston — Division St Hub & ONroute (Hwy 401 Exit 617)",
-          highwayExit: "Hwy 401 Exit 617",
-          elapsedDriveLabel: "~2h 05m into drive • Halfway Team Meal Stop",
-          milestoneTag: "Hwy 401 Corridor • Halfway Stop",
-          fuelAndCoffeeOptions: "Chipotle, Panera Bread, Starbucks, Harper's Burger Bar, Shell Gas",
-          addressQuery: s1Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s1Addr),
-        },
-        {
-          id: "corridor-food-porthope",
-          title: "Port Hope ONroute / Cobourg (Hwy 401 Exit 472)",
-          highwayExit: "Hwy 401 Exit 472",
-          elapsedDriveLabel: "~3h 15m into drive • Pre-GTA Stretch & Fuel",
-          milestoneTag: "Hwy 401 Corridor • 75% Mark",
-          fuelAndCoffeeOptions: "Starbucks, Tim Hortons, Pur & Simple, Subway, Esso Gas",
-          addressQuery: s2Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s2Addr),
-        },
-      ];
-
-  // All venue lunch, team dinner, and coffee recommendations are generated dynamically
-  // via generateDynamicVenueFuel (POST /api/venue-fuel & /api/ingest-schedule) and cached
-  // per-venue in Supabase + localStorage. No static per-city restaurant dictionaries.
+  // All corridor stops and venue fuel recommendations are generated dynamically
+  // via POST /api/travel-route and POST /api/venue-fuel and cached in Supabase + localStorage.
+  // Zero hardcoded highway corridors or static city dictionaries.
   return {
-    corridorFoodSpots,
+    corridorFoodSpots: [],
     dinnerSpots: [],
     quickLunchSpots: [],
     coffeeSpots: [],
   };
 }
 
-function formatDurationMinutes(totalMins: number): string {
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
+export function formatDurationMinutes(totalMins: number): string {
+  if (!Number.isFinite(totalMins) || totalMins <= 0) return "Calculating...";
+  const rounded = Math.round(totalMins);
+  const hours = Math.floor(rounded / 60);
+  const mins = rounded % 60;
   if (hours === 0) return `${mins}m`;
   if (mins === 0) return `${hours}h`;
   return `${hours}h ${mins}m`;
@@ -172,6 +179,16 @@ function formatClockFromMinutes(totalMinutes: number): string {
   return `${hours12}:${mins < 10 ? "0" : ""}${mins} ${ampm}`;
 }
 
+function parseDriveTimeLabelToMinutes(label?: string): number | null {
+  if (!label) return null;
+  const hMatch = label.match(/(\d+)\s*h/i);
+  const mMatch = label.match(/(\d+)\s*m/i);
+  const hours = hMatch ? parseInt(hMatch[1], 10) : 0;
+  const mins = mMatch ? parseInt(mMatch[1], 10) : 0;
+  const total = hours * 60 + mins;
+  return total > 0 ? total : null;
+}
+
 export interface CorridorComputeOptions {
   direction?: CorridorDirection;
   teamHomeBase?: string;
@@ -180,6 +197,7 @@ export interface CorridorComputeOptions {
   finalGameVenue?: string;
   destinationAddress?: string;
   schedulePending?: boolean;
+  dynamicRoute?: DynamicTravelRoutePayload | null;
 }
 
 export function computeTravelCorridor(
@@ -192,277 +210,88 @@ export function computeTravelCorridor(
 ): TravelCorridorPlan {
   const direction: CorridorDirection = options.direction || "to_tournament";
   const teamHomeBase = (options.teamHomeBase || "Ottawa, ON").trim();
-  const userOrigin = (rawOrigin || teamHomeBase).replace(/\s*\(Host City\)$/i, "").trim() || teamHomeBase;
-  const norm = userOrigin.toLowerCase();
-  const destNorm = `${destinationCity} ${destinationVenue} ${options.destinationAddress || ""}`.toLowerCase();
-  const isBramptonDest = destNorm.includes("brampton") || destNorm.includes("westcreek");
-  const isMississaugaDest = destNorm.includes("mississauga");
-  const isOakvilleDest = destNorm.includes("oakville") || destNorm.includes("burlington");
-  const isRenfrewDest = /\b(renfrew|arnprior|myfm\s*cent(?:re|er)|rci)\b/i.test(destNorm);
-  const isPembrokeDest = /\b(pembroke|petawawa)\b/i.test(destNorm);
-  const isGtaDest = isBramptonDest || isMississaugaDest || isOakvilleDest || destNorm.includes("toronto");
-  const finalApproachOut = isBramptonDest
-    ? "Hwy 410 N (Brampton)"
-    : isMississaugaDest
-      ? "Hwy 403 / Hwy 410 (Mississauga)"
-      : isOakvilleDest
-        ? "Hwy 403 W (Oakville)"
-        : destinationCity;
-  const finalApproachRet = isBramptonDest
-    ? "Hwy 410 S"
-    : isMississaugaDest
-      ? "Hwy 403 / Hwy 410"
-      : isOakvilleDest
-        ? "Hwy 403 E"
-        : destinationCity;
+  const userOrigin =
+    (rawOrigin || teamHomeBase).replace(/\s*\(Host City\)$/i, "").trim() || teamHomeBase;
+  const destAddr = (options.destinationAddress || destinationCity || "").trim();
+  const dynamicRoute = options.dynamicRoute || null;
 
-  let durationMinutes = isRenfrewDest
-    ? 65
-    : isPembrokeDest
-      ? 100
-      : isBramptonDest
-        ? 260
-        : isGtaDest
-          ? 270
-          : 150;
-  let distanceKm = isRenfrewDest
-    ? 95
-    : isPembrokeDest
-      ? 150
-      : isBramptonDest
-        ? 435
-        : isGtaDest
-          ? 445
-          : 210;
-  let outboundHighway = isRenfrewDest
-    ? `Hwy 417 W (Trans-Canada) ➔ ${destinationCity}`
-    : isPembrokeDest
-      ? `Hwy 417 W ➔ ${destinationCity}`
-      : isGtaDest
-        ? `Hwy 417 / Hwy 416 S ➔ Hwy 401 W ➔ ${finalApproachOut}`
-        : `${userOrigin} ➔ ${destinationCity}`;
-  let returnHighway = isRenfrewDest
-    ? `Hwy 417 E (Trans-Canada) ➔ ${userOrigin}`
-    : isPembrokeDest
-      ? `Hwy 417 E ➔ ${userOrigin}`
-      : isGtaDest
-        ? `${finalApproachRet} ➔ Hwy 401 E ➔ Hwy 416 N / Hwy 417`
-        : `${destinationCity} ➔ ${userOrigin}`;
+  const hasDynamicRoute = Boolean(
+    dynamicRoute &&
+      Number.isFinite(dynamicRoute.distanceKm) &&
+      dynamicRoute.distanceKm > 0 &&
+      Number.isFinite(dynamicRoute.durationMinutes) &&
+      dynamicRoute.durationMinutes > 0
+  );
 
-  if (isRenfrewDest) {
-    if (norm.includes("kanata") || norm.includes("stittsville") || norm.includes("nepean") || /^k2/i.test(norm)) {
-      durationMinutes = 50;
-      distanceKm = 75;
-      outboundHighway = `Hwy 417 W ➔ ${destinationCity}`;
-      returnHighway = `Hwy 417 E ➔ ${userOrigin}`;
-    } else if (norm.includes("orleans") || norm.includes("orléans") || norm.includes("east") || norm.includes("gatineau") || /^k1|^k4|^j8/i.test(norm)) {
-      durationMinutes = 75;
-      distanceKm = 110;
-      outboundHighway = `Hwy 417 W (Trans-Canada) ➔ ${destinationCity}`;
-      returnHighway = `Hwy 417 E (Trans-Canada) ➔ ${userOrigin}`;
-    } else if (!norm.includes("ottawa")) {
-      durationMinutes = 90;
-      distanceKm = 130;
-    }
-  } else if (norm.includes("kanata") || norm.includes("west") || norm.includes("stittsville") || norm.includes("nepean") || /^k2/i.test(norm)) {
-    durationMinutes = isBramptonDest ? 245 : isGtaDest ? 255 : 140;
-    distanceKm = isBramptonDest ? 415 : isGtaDest ? 425 : 195;
-    outboundHighway = isGtaDest
-      ? `Hwy 7 W / Hwy 416 S ➔ Hwy 401 W ➔ ${finalApproachOut}`
-      : `${userOrigin} ➔ ${destinationCity}`;
-    returnHighway = isGtaDest
-      ? `${finalApproachRet} ➔ Hwy 401 E ➔ Hwy 416 N / Hwy 7 E`
-      : `${destinationCity} ➔ ${userOrigin}`;
-  } else if (norm.includes("orleans") || norm.includes("orléans") || norm.includes("east") || norm.includes("gatineau") || /^k1|^k4|^j8/i.test(norm)) {
-    durationMinutes = isBramptonDest ? 275 : isGtaDest ? 285 : 165;
-    distanceKm = isBramptonDest ? 455 : isGtaDest ? 465 : 225;
-    outboundHighway = isGtaDest
-      ? `Hwy 417 W ➔ Hwy 416 S ➔ Hwy 401 W ➔ ${finalApproachOut}`
-      : `${userOrigin} ➔ ${destinationCity}`;
-    returnHighway = isGtaDest
-      ? `${finalApproachRet} ➔ Hwy 401 E ➔ Hwy 416 N ➔ Hwy 417 E`
-      : `${destinationCity} ➔ ${userOrigin}`;
-  } else if (norm.includes("montreal") || norm.includes("montréal") || norm.includes("laval") || norm.includes("brossard") || /^h[1-9]/i.test(norm)) {
-    durationMinutes = isGtaDest ? 340 : 210;
-    distanceKm = isGtaDest ? 575 : 320;
-    outboundHighway = isGtaDest
-      ? `A-20 O ➔ Hwy 401 W ➔ ${finalApproachOut}`
-      : `A-40 O / Hwy 417 W ➔ ${destinationCity}`;
-    returnHighway = isGtaDest
-      ? `${finalApproachRet} ➔ Hwy 401 E ➔ A-20 E`
-      : `${destinationCity} ➔ Hwy 417 E / A-40 E`;
-  } else if (norm.includes("kingston") || norm.includes("belleville") || norm.includes("brockville") || /^k7/i.test(norm)) {
-    durationMinutes = 175;
-    distanceKm = 290;
-    outboundHighway = isGtaDest ? `Hwy 401 W ➔ Hwy 407 / ${finalApproachOut}` : `${userOrigin} ➔ ${destinationCity}`;
-    returnHighway = isGtaDest ? `${finalApproachRet} / Hwy 407 ➔ Hwy 401 E` : `${destinationCity} ➔ ${userOrigin}`;
-  } else if (
-    norm.includes("peterborough") ||
-    norm.includes("oshawa") ||
-    norm.includes("barrie") ||
-    norm.includes("london") ||
-    norm.includes("kitchener") ||
-    norm.includes("waterloo") ||
-    norm.includes("buffalo") ||
-    norm.includes("rochester") ||
-    /^l1|^l4|^n[1-6]|^14[0-6]/i.test(norm)
-  ) {
-    durationMinutes = 130;
-    distanceKm = 185;
-    outboundHighway = isGtaDest ? `Regional Corridor ➔ Hwy 401 / ${finalApproachOut}` : `${userOrigin} ➔ ${destinationCity}`;
-    returnHighway = isGtaDest ? `${finalApproachRet} / Hwy 401 ➔ Regional Corridor` : `${destinationCity} ➔ ${userOrigin}`;
-  } else if (
-    norm.includes("oakville") ||
-    norm.includes("burlington") ||
-    norm.includes("toronto") ||
-    norm.includes("mississauga") ||
-    norm.includes("brampton") ||
-    norm.includes("hamilton") ||
-    norm.includes("markham") ||
-    norm.includes("vaughan") ||
-    /^l[5-9]|^m[1-9]/i.test(norm)
-  ) {
-    durationMinutes = 30;
-    distanceKm = 32;
-    outboundHighway = isBramptonDest
-      ? "Hwy 401 / Hwy 410 Local Corridor ➔ Steeles Ave E (Westcreek Blvd)"
-      : isOakvilleDest
-        ? "QEW / Hwy 403 Local Corridor ➔ Dorval Dr"
-        : `${userOrigin} Local Corridor ➔ ${destinationCity}`;
-    returnHighway = isBramptonDest
-      ? "Steeles Ave E ➔ Hwy 410 / Hwy 401 Local Corridor"
-      : isOakvilleDest
-        ? "Dorval Dr ➔ QEW / Hwy 403 Local Corridor"
-        : `${destinationCity} Local Corridor ➔ ${userOrigin}`;
-  } else if (!norm.includes("ottawa")) {
-    const isLongHaul =
-      norm.includes("sudbury") ||
-      norm.includes("north bay") ||
-      norm.includes("windsor") ||
-      norm.includes("detroit") ||
-      norm.includes("quebec") ||
-      norm.includes("boston") ||
-      norm.includes("new york") ||
-      norm.includes("chicago") ||
-      norm.includes("cleveland") ||
-      norm.includes("pittsburgh") ||
-      /^\d{5}/.test(norm);
-    durationMinutes = isLongHaul ? 260 : 170;
-    distanceKm = isLongHaul ? 430 : 275;
-    outboundHighway = `${userOrigin} Express Corridor ➔ ${destinationCity}`;
-    returnHighway = `${destinationCity} ➔ ${userOrigin} Express Corridor`;
-  }
-
+  const distanceKm = hasDynamicRoute ? Math.round(dynamicRoute!.distanceKm) : 0;
+  const durationMinutes = hasDynamicRoute ? Math.round(dynamicRoute!.durationMinutes) : 0;
   const durationHours = durationMinutes / 60;
-  let stops: CorridorStop[] = [];
 
-  if (durationHours >= 3.5) {
-    if (direction === "to_tournament") {
-      // Outbound: Stop 1 @ ~48% (Kingston ~2h 10m), Stop 2 @ ~75% (Port Hope ~3h 25m)
-      const stop1Elapsed = Math.round((durationMinutes * 0.48) / 5) * 5;
-      const stop2Elapsed = Math.round((durationMinutes * 0.75) / 5) * 5;
-      const s1Addr = "1200 Division St, Kingston, ON K7K 6X4";
-      const s2Addr = "Port Hope ONroute Westbound, Hwy 401, Port Hope, ON";
-      stops = [
-        {
-          id: "corridor-stop-outbound-1",
-          title: "Kingston — Division St Hub (Hwy 401 Exit 617)",
-          highwayExit: "Hwy 401 Exit 617",
-          elapsedDriveLabel: `${formatDurationMinutes(stop1Elapsed)} into drive • Halfway Point`,
-          milestoneTag: "50% • Halfway Meal Stop",
-          fuelAndCoffeeOptions: "Chipotle, Panera Bread, Starbucks, Shell Gas, Clean Restrooms",
-          addressQuery: s1Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s1Addr),
-        },
-        {
-          id: "corridor-stop-outbound-2",
-          title: "Port Hope ONroute / Cobourg (Hwy 401 Exit 472)",
-          highwayExit: "Hwy 401 Exit 472",
-          elapsedDriveLabel: `${formatDurationMinutes(stop2Elapsed)} into drive • 75% Mark`,
-          milestoneTag: "75% • Quick Stretch / Coffee",
-          fuelAndCoffeeOptions: "Starbucks, Tim Hortons, Pur & Simple, Esso / Canadian Tire Gas, Clean Restrooms",
-          addressQuery: s2Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s2Addr),
-        },
-      ];
-    } else {
-      // Return Trip Home (Reverse chronological order & recalculated elapsed times):
-      // Stop 1 @ ~1h 15m (Port Hope / Cobourg), Stop 2 @ ~2h 20m (Kingston Division St Hub)
-      const stop1Elapsed = Math.max(65, Math.round((durationMinutes * 0.28) / 5) * 5); // ~1h 15m for 4h 30m drive
-      const stop2Elapsed = Math.max(130, Math.round((durationMinutes * 0.52) / 5) * 5); // ~2h 20m for 4h 30m drive
-      const s1Addr = "Port Hope / Cobourg ONroute Eastbound, Hwy 401, Port Hope, ON";
-      const s2Addr = "1200 Division St, Kingston, ON K7K 6X4";
-      stops = [
-        {
-          id: "corridor-stop-home-1",
-          title: "Port Hope / Cobourg Hub (Hwy 401 Exit 472 Eastbound)",
-          highwayExit: "Hwy 401 Exit 472",
-          elapsedDriveLabel: `${formatDurationMinutes(stop1Elapsed)} into drive • Post-GTA Clearout`,
-          milestoneTag: "Stop 1 • Post-GTA Coffee & Fuel",
-          fuelAndCoffeeOptions: "Starbucks, Tim Hortons, Subway, Esso / Petro-Canada, Clean Restrooms",
-          addressQuery: s1Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s1Addr),
-        },
-        {
-          id: "corridor-stop-home-2",
-          title: "Kingston — Division St Hub (Hwy 401 Exit 617)",
-          highwayExit: "Hwy 401 Exit 617",
-          elapsedDriveLabel: `${formatDurationMinutes(stop2Elapsed)} into drive • Halfway Recovery Meal`,
-          milestoneTag: "Stop 2 • Halfway Team Recovery Dinner",
-          fuelAndCoffeeOptions: "Chipotle, Panera Bread, Starbucks, Harper's Burger Bar, Shell Gas, Clean Restrooms",
-          addressQuery: s2Addr,
-          googleMapsUrl: getGoogleMapsDeepLink(s2Addr),
-        },
-      ];
+  const outboundHighway = hasDynamicRoute
+    ? dynamicRoute!.routeSummary || `${userOrigin} ➔ ${destinationCity}`
+    : `${userOrigin} ➔ ${destinationCity}`;
+  const returnHighway = hasDynamicRoute
+    ? `Return via ${dynamicRoute!.routeSummary || `${destinationCity} ➔ ${userOrigin}`}`
+    : `${destinationCity} ➔ ${userOrigin}`;
+
+  const rawPitStops: DynamicPitStop[] =
+    hasDynamicRoute && Array.isArray(dynamicRoute!.pitStops)
+      ? dynamicRoute!.pitStops
+      : [];
+
+  const orderedPitStops =
+    direction === "trip_home" ? [...rawPitStops].reverse() : rawPitStops;
+
+  const routeOriginForStops =
+    direction === "trip_home" ? destAddr || destinationCity : userOrigin;
+
+  const stops: CorridorStop[] = orderedPitStops.map((stop, index) => {
+    const town = (stop.town || "Highway Stop").trim();
+    const highwayExit = (stop.highwayExit || "Main Highway Corridor").trim();
+    const category = (stop.category || "Fuel & Coffee").trim();
+    const addressQuery = (stop.addressQuery || `${town}, ${highwayExit}`).trim();
+
+    let elapsedDriveLabel = (stop.driveTimeFromOrigin || "").trim();
+    if (direction === "trip_home" && durationMinutes > 0) {
+      const outboundMins = parseDriveTimeLabelToMinutes(stop.driveTimeFromOrigin);
+      if (outboundMins !== null && outboundMins < durationMinutes) {
+        const returnMins = Math.max(15, Math.round((durationMinutes - outboundMins) / 5) * 5);
+        elapsedDriveLabel = `~${formatDurationMinutes(returnMins)} into return drive`;
+      } else {
+        const frac = (index + 1) / (orderedPitStops.length + 1);
+        const estMins = Math.max(15, Math.round((durationMinutes * frac) / 5) * 5);
+        elapsedDriveLabel = `~${formatDurationMinutes(estMins)} into return drive`;
+      }
+    } else if (elapsedDriveLabel && !/drive/i.test(elapsedDriveLabel)) {
+      elapsedDriveLabel = `${elapsedDriveLabel} into drive`;
+    } else if (!elapsedDriveLabel && durationMinutes > 0) {
+      const frac = (index + 1) / (orderedPitStops.length + 1);
+      const estMins = Math.max(15, Math.round((durationMinutes * frac) / 5) * 5);
+      elapsedDriveLabel = `~${formatDurationMinutes(estMins)} into drive`;
     }
-  } else if (durationHours >= 2) {
-    const halfwayMins = Math.round((durationMinutes * 0.5) / 5) * 5;
-    const stopAddr = `Port Hope / Bowmanville Hwy 401 Exit 464, ON`;
-    stops = [
-      {
-        id: `corridor-stop-mid-${direction}`,
-        title: `Port Hope / Bowmanville Hub (Hwy 401 Exit 464)`,
-        highwayExit: "Hwy 401 Exit 464",
-        elapsedDriveLabel: `${formatDurationMinutes(halfwayMins)} into drive • Halfway Point`,
-        milestoneTag: "50% • Primary Halfway Stop",
-        fuelAndCoffeeOptions: "Starbucks, Panera Bread, Booster Juice, Tim Hortons, Shell Gas, Clean Restrooms",
-        addressQuery: stopAddr,
-        googleMapsUrl: getGoogleMapsDeepLink(stopAddr),
-      },
-    ];
-  } else if (durationMinutes >= 90 && (isBramptonDest || isOakvilleDest)) {
-    const quickMins = Math.max(15, Math.round((durationMinutes * 0.5) / 5) * 5);
-    const stopAddr = isBramptonDest
-      ? "Orion Gate Plaza, Steeles Ave E & Hwy 410, Brampton, ON"
-      : "Dorval Crossing, Dorval Dr & QEW, Oakville, ON";
-    stops = [
-      {
-        id: `corridor-stop-quick-${direction}`,
-        title: isBramptonDest
-          ? "Brampton — Orion Gate / Steeles Ave Hub (Hwy 410 Exit)"
-          : "Oakville — Dorval Crossing Plaza (QEW Exit 118)",
-        highwayExit: isBramptonDest ? "Hwy 410 Exit (Steeles Ave E)" : "QEW Exit 118 (Dorval Dr)",
-        elapsedDriveLabel: `${formatDurationMinutes(quickMins)} into drive • Quick Fuel & Coffee`,
-        milestoneTag: "Optional Quick Stop",
-        fuelAndCoffeeOptions: isBramptonDest
-          ? "Tim Hortons, Starbucks, Freshii, Osmow's, Esso Gas, Clean Restrooms"
-          : "Tim Hortons, Freshii, Tribeca Coffee, Booster Juice, Petro-Canada, Clean Restrooms",
-        addressQuery: stopAddr,
-        googleMapsUrl: getGoogleMapsDeepLink(stopAddr),
-      },
-    ];
-  } else {
-    // Drives under 90 minutes (e.g. Ottawa -> Renfrew) don't need en-route highway pit stops
-    stops = [];
-  }
 
-  const pitStopBufferMins = durationHours >= 3.5 ? 30 : durationHours >= 2 ? 20 : 10;
-  const destAddr = options.destinationAddress || destinationCity;
-  const destinationMapsUrl = getGoogleMapsSearchUrl(destAddr);
+    return {
+      id: `corridor-stop-${direction}-${index + 1}`,
+      title: highwayExit && !town.toLowerCase().includes(highwayExit.toLowerCase())
+        ? `${town} — ${highwayExit}`
+        : town,
+      highwayExit,
+      elapsedDriveLabel: elapsedDriveLabel || "Along route",
+      milestoneTag: category,
+      fuelAndCoffeeOptions:
+        (stop.fuelAndCoffeeOptions || "").trim() ||
+        `${category} • Fuel, coffee & restrooms along route`,
+      addressQuery,
+      googleMapsUrl: getGoogleMapsDirectionsUrl(routeOriginForStops, addressQuery),
+    };
+  });
+
+  const pitStopBufferMins =
+    durationHours >= 3.5 ? 30 : durationHours >= 2 ? 20 : durationHours > 0 ? 10 : 15;
 
   if (direction === "trip_home") {
     const finalTipOff = options.finalGameTipOffMinutes ?? 870; // Default 2:30 PM Sunday
-    const finalDay = options.finalGameDayLabel || "Sun, Oct 25";
+    const finalDay = options.finalGameDayLabel || "Final Day";
     const finalVenueName = options.finalGameVenue || destinationVenue;
     const returnDepartMins = finalTipOff + 75 + 30;
     const estHomeArrivalMins = returnDepartMins + durationMinutes + pitStopBufferMins;
@@ -473,26 +302,34 @@ export function computeTravelCorridor(
       destination: userOrigin,
       destinationVenue: `${userOrigin} (Home Base)`,
       destinationAddress: userOrigin,
-      destinationMapsUrl: getGoogleMapsDeepLink(userOrigin),
+      destinationMapsUrl: getGoogleMapsDirectionsUrl(destAddr || destinationCity, userOrigin),
       highwayRouteSummary: returnHighway,
       distanceKm,
       durationMinutes,
-      durationLabel: `~${formatDurationMinutes(durationMinutes)}`,
+      durationLabel: hasDynamicRoute ? `~${formatDurationMinutes(durationMinutes)}` : "Calculating...",
       recommendedDepartureTitle: "Recommended Return Departure",
       recommendedDepartureLabel: options.schedulePending
         ? `Post-Finale (${finalDay})`
         : `${formatClockFromMinutes(returnDepartMins)} (${finalDay})`,
-      departureContextNote: options.schedulePending
-        ? `Return route locked via ${returnHighway} • Final departure time updates automatically once bracket tip-offs drop`
-        : `Post-finale departure (Tip + 75m game + 30m buffer) • Est. Home ETA ~${formatClockFromMinutes(estHomeArrivalMins)}`,
+      departureContextNote: !hasDynamicRoute
+        ? `Calculating live driving route from ${destinationCity} back to ${userOrigin}...`
+        : options.schedulePending
+          ? `Return route mapped via ${returnHighway} • Final departure time updates automatically once bracket tip-offs drop`
+          : `Post-finale departure (Tip + 75m game + 30m buffer) • Est. Home ETA ~${formatClockFromMinutes(estHomeArrivalMins)}`,
       stops,
+      isDynamicRoute: hasDynamicRoute,
     };
   }
 
-  const recommendedDepartureMinutes = firstEventArrivalMinutes - durationMinutes - pitStopBufferMins;
-  const recommendedDepartureLabel = options.schedulePending
-    ? `Target 3:00 PM Check-In (${firstEventDayLabel})`
-    : `${formatClockFromMinutes(recommendedDepartureMinutes)} (${firstEventDayLabel})`;
+  const recommendedDepartureMinutes =
+    firstEventArrivalMinutes - durationMinutes - pitStopBufferMins;
+  const recommendedDepartureLabel = !hasDynamicRoute
+    ? options.schedulePending
+      ? `Target 3:00 PM Check-In (${firstEventDayLabel})`
+      : "Calculating..."
+    : options.schedulePending
+      ? `Target 3:00 PM Check-In (${firstEventDayLabel})`
+      : `${formatClockFromMinutes(recommendedDepartureMinutes)} (${firstEventDayLabel})`;
 
   return {
     direction,
@@ -500,18 +337,21 @@ export function computeTravelCorridor(
     destination: destinationCity,
     destinationVenue,
     destinationAddress: destAddr,
-    destinationMapsUrl,
+    destinationMapsUrl: getGoogleMapsDirectionsUrl(userOrigin, destAddr || destinationCity),
     highwayRouteSummary: outboundHighway,
     distanceKm,
     durationMinutes,
-    durationLabel: `~${formatDurationMinutes(durationMinutes)}`,
+    durationLabel: hasDynamicRoute ? `~${formatDurationMinutes(durationMinutes)}` : "Calculating...",
     recommendedDepartureTitle: options.schedulePending
       ? "Hotel Base Camp Check-In Target"
       : "Recommended Departure Call",
     recommendedDepartureLabel,
-    departureContextNote: options.schedulePending
-      ? `Route locked to ${destinationVenue} (${destAddr}) • Includes ${pitStopBufferMins}m Hwy 401 pit-stop buffer`
-      : `Includes ${pitStopBufferMins}m pit-stop buffer to make ${formatClockFromMinutes(firstEventArrivalMinutes)} arrival call`,
+    departureContextNote: !hasDynamicRoute
+      ? `Calculating live driving route from ${userOrigin} to ${destinationVenue}...`
+      : options.schedulePending
+        ? `Route mapped to ${destinationVenue} (${destAddr}) • Includes ${pitStopBufferMins}m pit-stop buffer`
+        : `Includes ${pitStopBufferMins}m pit-stop buffer to make ${formatClockFromMinutes(firstEventArrivalMinutes)} arrival call`,
     stops,
+    isDynamicRoute: hasDynamicRoute,
   };
 }

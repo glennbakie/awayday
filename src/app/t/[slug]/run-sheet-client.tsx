@@ -5,9 +5,12 @@ import { useSearchParams, useParams, useRouter, usePathname } from "next/navigat
 import { supabase } from "@/lib/supabase";
 import {
   CorridorDirection,
+  DynamicTravelRoutePayload,
+  buildTravelRouteKey,
   getDynamicOriginPresets,
   computeTravelCorridor,
   getCityFuelAndFoodRecommendations,
+  getGoogleMapsDirectionsUrl,
   getGoogleMapsSearchUrl,
 } from "@/lib/corridor-engine";
 import { generateQrMatrix } from "@/lib/qr-svg";
@@ -792,6 +795,10 @@ function RunSheetContent({
   const [personalNotesInput, setPersonalNotesInput] = useState("");
   const teamHomeBase = "Ottawa, ON";
   const [departureOrigin, setDepartureOrigin] = useState<string>(teamHomeBase);
+  const [originInputDraft, setOriginInputDraft] = useState<string>(teamHomeBase);
+  const [dynamicTravelRoute, setDynamicTravelRoute] = useState<DynamicTravelRoutePayload | null>(null);
+  const [isLoadingTravelRoute, setIsLoadingTravelRoute] = useState<boolean>(false);
+  const [travelRouteError, setTravelRouteError] = useState<string | null>(null);
   const [corridorDirection, setCorridorDirection] = useState<CorridorDirection>("to_tournament");
   const [isOriginPopoverOpen, setIsOriginPopoverOpen] = useState<boolean>(false);
   const [isCustomOriginMode, setIsCustomOriginMode] = useState<boolean>(false);
@@ -800,9 +807,13 @@ function RunSheetContent({
   useEffect(() => {
     if (!slug) return;
     try {
-      const savedOrigin = window.localStorage.getItem(`awayday_origin_${slug}`);
+      const savedOrigin =
+        window.localStorage.getItem("awayday_origin_location") ||
+        window.localStorage.getItem(`awayday_origin_${slug}`);
       if (savedOrigin && savedOrigin.trim()) {
-        setDepartureOrigin(savedOrigin.trim());
+        const cleaned = savedOrigin.trim();
+        setDepartureOrigin(cleaned);
+        setOriginInputDraft(cleaned);
       }
       const savedDir = window.localStorage.getItem(`awayday_corridor_dir_${slug}`);
       if (savedDir === "to_tournament" || savedDir === "trip_home") {
@@ -822,34 +833,33 @@ function RunSheetContent({
     }
   };
 
+  const handleApplyOriginLocation = (rawNextOrigin: string) => {
+    const cleaned = rawNextOrigin.replace(/\s*\(Host City\)$/i, "").trim();
+    if (!cleaned) return;
+    setDepartureOrigin(cleaned);
+    setOriginInputDraft(cleaned);
+    setIsCustomOriginMode(false);
+    setIsOriginPopoverOpen(false);
+    try {
+      window.localStorage.setItem("awayday_origin_location", cleaned);
+      window.localStorage.setItem(`awayday_origin_${slug}`, cleaned);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const handleSelectOriginPreset = (preset: string) => {
     if (preset === "Custom City / Zip..." || preset === "Custom...") {
       setIsCustomOriginMode(true);
       setCustomOriginDraft(departureOrigin);
       return;
     }
-    setIsCustomOriginMode(false);
-    setDepartureOrigin(preset);
-    setIsOriginPopoverOpen(false);
-    try {
-      window.localStorage.setItem(`awayday_origin_${slug}`, preset);
-    } catch {
-      // Ignore storage errors
-    }
+    handleApplyOriginLocation(preset);
   };
 
   const handleApplyCustomOrigin = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = customOriginDraft.trim();
-    if (!cleaned) return;
-    setDepartureOrigin(cleaned);
-    setIsCustomOriginMode(false);
-    setIsOriginPopoverOpen(false);
-    try {
-      window.localStorage.setItem(`awayday_origin_${slug}`, cleaned);
-    } catch {
-      // Ignore storage errors
-    }
+    handleApplyOriginLocation(customOriginDraft);
   };
 
   const [tournament, setTournament] = useState<TournamentInfo>(() =>
@@ -4536,6 +4546,123 @@ function RunSheetContent({
   const corridorDestinationAddress = hasRealHotel
     ? tournament.hotel.address
     : primarySatGame?.venueAddress || tournament.primaryHubAddress || effectiveTournamentCity || "";
+  const routeDestinationQuery = (() => {
+    const addr = (corridorDestinationAddress || "").trim();
+    const city = (effectiveTournamentCity || "").trim();
+    if (!addr || /^(tbd|away|unknown|host city)$/i.test(addr)) return city;
+    const cityToken = city.split(",")[0].trim().toLowerCase();
+    if (cityToken && !addr.toLowerCase().includes(cityToken)) {
+      return `${addr}, ${city}`;
+    }
+    return addr;
+  })();
+  const activeTravelRouteKey = buildTravelRouteKey(departureOrigin, routeDestinationQuery);
+  const matchedDynamicRoute =
+    dynamicTravelRoute && dynamicTravelRoute.key === activeTravelRouteKey
+      ? dynamicTravelRoute
+      : null;
+
+  useEffect(() => {
+    if (
+      isLoadingSheet ||
+      isLocalHomeTournament ||
+      !departureOrigin.trim() ||
+      !routeDestinationQuery.trim() ||
+      /^(host city|tbd|away|unknown)$/i.test(routeDestinationQuery.trim())
+    ) {
+      setIsLoadingTravelRoute(false);
+      setTravelRouteError(null);
+      return;
+    }
+
+    const storageKey = `awayday_travel_route_v1_${activeTravelRouteKey}`;
+    try {
+      const cachedRaw = window.localStorage.getItem(storageKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as DynamicTravelRoutePayload;
+        if (
+          parsed &&
+          typeof parsed.routeSummary === "string" &&
+          Number.isFinite(parsed.distanceKm) &&
+          parsed.distanceKm > 0 &&
+          Number.isFinite(parsed.durationMinutes) &&
+          parsed.durationMinutes > 0
+        ) {
+          setDynamicTravelRoute({ ...parsed, key: activeTravelRouteKey });
+          setIsLoadingTravelRoute(false);
+          setTravelRouteError(null);
+          return;
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage cache
+    }
+
+    const controller = new AbortController();
+    setIsLoadingTravelRoute(true);
+    setTravelRouteError(null);
+
+    (async () => {
+      try {
+        const res = await fetch("/api/travel-route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            origin: departureOrigin,
+            destination: routeDestinationQuery,
+            destinationName: corridorDestinationVenue,
+            slug,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`Route request failed (${res.status})`);
+        }
+        const data = (await res.json()) as {
+          success?: boolean;
+          route?: DynamicTravelRoutePayload;
+          error?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (data?.success && data.route) {
+          const normalizedRoute: DynamicTravelRoutePayload = {
+            ...data.route,
+            key: activeTravelRouteKey,
+          };
+          setDynamicTravelRoute(normalizedRoute);
+          try {
+            window.localStorage.setItem(storageKey, JSON.stringify(normalizedRoute));
+          } catch {
+            // Ignore storage quota errors
+          }
+        } else {
+          setTravelRouteError(data?.error || "Unable to load live driving route.");
+        }
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return;
+        setTravelRouteError(
+          err instanceof Error ? err.message : "Unable to load live driving route."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingTravelRoute(false);
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    activeTravelRouteKey,
+    corridorDestinationVenue,
+    departureOrigin,
+    isLoadingSheet,
+    isLocalHomeTournament,
+    routeDestinationQuery,
+    slug,
+  ]);
+
   const corridorPlan = computeTravelCorridor(
     departureOrigin,
     effectiveTournamentCity,
@@ -4548,8 +4675,9 @@ function RunSheetContent({
       finalGameTipOffMinutes: finalGame?.tipOffMinutes ?? 870,
       finalGameDayLabel: finalGame?.dayLabel || tournament.dates || (isDemoSlug ? "Sun, Oct 25" : "Tournament Day"),
       finalGameVenue: finalGame?.venueName || corridorDestinationVenue,
-      destinationAddress: corridorDestinationAddress,
+      destinationAddress: routeDestinationQuery || corridorDestinationAddress,
       schedulePending: isSchedulePendingState,
+      dynamicRoute: matchedDynamicRoute,
     }
   );
 
@@ -7554,12 +7682,48 @@ function RunSheetContent({
             </div>
             {!isLocalHomeTournament && (
               <span className="inline-flex items-center rounded-full bg-white border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5 tabular-nums">
-                {corridorPlan.stops.length} {corridorPlan.stops.length === 1 ? "Stop" : "Stops"} Mapped
+                {isLoadingTravelRoute && !corridorPlan.isDynamicRoute
+                  ? "Mapping Route..."
+                  : `${corridorPlan.stops.length} ${corridorPlan.stops.length === 1 ? "Stop" : "Stops"} Mapped`}
               </span>
             )}
           </div>
 
           <div className="bg-white rounded-[26px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.08)] p-4 space-y-3.5">
+            {/* Compact Editable Starting Location Bar */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleApplyOriginLocation(originInputDraft);
+              }}
+              className="bg-[#F7F6F2] border border-[#DCE1E7] rounded-2xl p-2.5 space-y-1.5"
+            >
+              <label
+                htmlFor="travel-starting-from-input"
+                className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-600 px-0.5"
+              >
+                <MapPin className="w-3 h-3 text-[#0F2942]" aria-hidden="true" />
+                <span>Starting From</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="travel-starting-from-input"
+                  type="text"
+                  value={originInputDraft}
+                  onChange={(e) => setOriginInputDraft(e.target.value)}
+                  placeholder="City, Province/State or Address (e.g., Kanata, ON)"
+                  className="flex-1 min-w-0 bg-white border border-[#D1D5DB] rounded-xl px-3 py-2 text-xs font-bold text-[#0B192C] placeholder:text-slate-400 focus:border-[#0F2942] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isLoadingTravelRoute || !originInputDraft.trim()}
+                  className="shrink-0 bg-[#0F2942] hover:bg-[#1A365D] disabled:opacity-60 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                >
+                  {isLoadingTravelRoute ? "Routing..." : "Update Route"}
+                </button>
+              </div>
+            </form>
+
             {!isLocalHomeTournament && (
               /* Inline 2-Way Direction Segmented Control: [ ➔ To Tournament | ↺ Trip Home ] */
               <div className="grid grid-cols-2 gap-1 bg-[#F7F6F2] border border-[#DCE1E7] p-1 rounded-xl">
@@ -7591,12 +7755,16 @@ function RunSheetContent({
             {/* Route Header & Origin Quick Selector Popover */}
             <div className="relative">
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5">
-                    {isLocalHomeTournament
-                      ? "HOME TOURNAMENT • LOCAL VENUE"
-                      : corridorPlan.highwayRouteSummary}
-                  </span>
+                <div className="min-w-0 flex-1">
+                  {isLoadingTravelRoute && !corridorPlan.isDynamicRoute && !isLocalHomeTournament ? (
+                    <div className="h-5 w-52 max-w-full rounded-full bg-slate-200 animate-pulse" />
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5">
+                      {isLocalHomeTournament
+                        ? "HOME TOURNAMENT • LOCAL VENUE"
+                        : corridorPlan.highwayRouteSummary}
+                    </span>
+                  )}
                   {isLocalHomeTournament ? (
                     <>
                       <h4 className="text-base sm:text-lg font-black text-[#0B192C] tracking-tight mt-1.5">
@@ -7734,14 +7902,23 @@ function RunSheetContent({
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                   Est. Drive Time &amp; Distance
                 </span>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-sm sm:text-base font-black text-[#0B192C] tabular-nums">
-                    {corridorPlan.durationLabel}
-                  </span>
-                  <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-                    ({corridorPlan.distanceKm} km)
-                  </span>
-                </div>
+                {isLoadingTravelRoute && !corridorPlan.isDynamicRoute ? (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="h-5 w-20 rounded-md bg-slate-200 animate-pulse" />
+                    <div className="h-4 w-16 rounded-md bg-slate-200 animate-pulse" />
+                  </div>
+                ) : (
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-sm sm:text-base font-black text-[#0B192C] tabular-nums">
+                      {corridorPlan.durationLabel}
+                    </span>
+                    {corridorPlan.distanceKm > 0 && (
+                      <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                        ({corridorPlan.distanceKm} km)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {(() => {
@@ -8024,14 +8201,21 @@ function RunSheetContent({
                 tournament.city ||
                 "Tournament Venue";
 
+              const effectiveOutboundOrigin = (
+                personalTrip.outbound?.origin ||
+                departureOrigin ||
+                "Ottawa, ON"
+              ).trim();
+              const effectiveOutboundDest =
+                routeDestinationQuery || corridorDestinationAddress || outboundDestinationLabel;
+
               const mapsHref = isTripHome
-                ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(returnOrigin)}&destination=${encodeURIComponent(homeDestination)}&travelmode=driving`
-                : corridorPlan.destinationMapsUrl ||
-                  getGoogleMapsSearchUrl(corridorDestinationAddress || outboundDestinationLabel);
+                ? getGoogleMapsDirectionsUrl(returnOrigin, homeDestination)
+                : getGoogleMapsDirectionsUrl(effectiveOutboundOrigin, effectiveOutboundDest);
 
               const mapsLabel = isTripHome
                 ? `Route Home to ${homeDestination} in Google Maps`
-                : `Route to ${outboundDestinationLabel} in Google Maps`;
+                : `Open Route in Google Maps`;
 
               return (
                 <>
@@ -8065,47 +8249,70 @@ function RunSheetContent({
 
             {/* Strategic Highway Pit-Stop Waypoint Cards */}
             <div className="space-y-2.5 pt-0.5">
-              {corridorPlan.stops.map((stop, idx) => (
-                <div
-                  key={stop.id}
-                  className="bg-[#F1F3F5] border border-[#DCE1E7] rounded-2xl p-3 space-y-2 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-white border border-[#DCE1E7] text-[#0F2942] text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                          Stop #{idx + 1} • {stop.milestoneTag}
-                        </span>
-                        <span className="inline-flex items-center rounded-md bg-white border border-[#DCE1E7] text-[#5C6B7B] text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5">
-                          {stop.elapsedDriveLabel}
-                        </span>
+              {isLoadingTravelRoute && !corridorPlan.isDynamicRoute ? (
+                <>
+                  {[0, 1, 2].map((skeletonIdx) => (
+                    <div
+                      key={`corridor-skeleton-${skeletonIdx}`}
+                      className="bg-[#F1F3F5] border border-[#DCE1E7] rounded-2xl p-3 space-y-2.5 animate-pulse"
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="h-4 w-28 rounded-md bg-slate-200" />
+                        <div className="h-4 w-24 rounded-md bg-slate-200" />
                       </div>
-                      <h5 className="text-sm font-bold tracking-tight text-[#0F2942] mt-1.5 leading-snug">
-                        {stop.title}
-                      </h5>
+                      <div className="h-4 w-3/4 rounded-md bg-slate-200" />
+                      <div className="h-3 w-5/6 rounded-md bg-slate-200" />
+                      <div className="h-10 w-full rounded-xl bg-slate-200" />
                     </div>
-                  </div>
-
-                  <p className="text-xs text-slate-600 font-medium leading-snug">
-                    <span className="text-[#0F2942] text-[11px] uppercase tracking-wider font-bold mr-1">
-                      Athlete Fuel &amp; Coffee:
-                    </span>
-                    {stop.fuelAndCoffeeOptions}
-                  </p>
-
-                  <a
-                    href={stop.googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 min-h-[44px] flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#0F2942] text-white text-xs font-bold hover:bg-[#1A365D] transition-colors shadow-xs"
-                  >
-                    <svg aria-hidden="true" className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
-                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
-                    </svg>
-                    <span>Open Directions in Google Maps</span>
-                  </a>
+                  ))}
+                </>
+              ) : travelRouteError && corridorPlan.stops.length === 0 ? (
+                <div className="bg-[#F7F6F2] border border-[#DCE1E7] rounded-2xl p-3.5 text-xs text-slate-600 font-medium">
+                  Live highway pit stops could not be loaded right now. Tap <span className="font-bold text-[#0F2942]">Open Route in Google Maps</span> above for live turn-by-turn directions.
                 </div>
-              ))}
+              ) : (
+                corridorPlan.stops.map((stop, idx) => (
+                  <div
+                    key={stop.id}
+                    className="bg-[#F1F3F5] border border-[#DCE1E7] rounded-2xl p-3 space-y-2 transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center rounded-md bg-white border border-[#DCE1E7] text-[#0F2942] text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
+                            Stop #{idx + 1} • {stop.milestoneTag}
+                          </span>
+                          <span className="inline-flex items-center rounded-md bg-white border border-[#DCE1E7] text-[#5C6B7B] text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5">
+                            {stop.elapsedDriveLabel}
+                          </span>
+                        </div>
+                        <h5 className="text-sm font-bold tracking-tight text-[#0F2942] mt-1.5 leading-snug">
+                          {stop.title}
+                        </h5>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-600 font-medium leading-snug">
+                      <span className="text-[#0F2942] text-[11px] uppercase tracking-wider font-bold mr-1">
+                        Athlete Fuel &amp; Coffee:
+                      </span>
+                      {stop.fuelAndCoffeeOptions}
+                    </p>
+
+                    <a
+                      href={stop.googleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 min-h-[44px] flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#0F2942] text-white text-xs font-bold hover:bg-[#1A365D] transition-colors shadow-xs"
+                    >
+                      <svg aria-hidden="true" className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
+                        <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                      </svg>
+                      <span>Open Directions in Google Maps</span>
+                    </a>
+                  </div>
+                ))
+              )}
             </div>
             </>
             )}
