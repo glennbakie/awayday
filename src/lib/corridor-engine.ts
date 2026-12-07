@@ -163,6 +163,16 @@ export function getCityFuelAndFoodRecommendations(
     venueCityText.includes("renfrew") ||
     venueCityText.includes("myfm") ||
     /\brci\b/i.test(venueCityText);
+  const isVenueRichmondHill =
+    venueCityText.includes("richmond hill") ||
+    venueCityText.includes("holy trinity") ||
+    venueCityText.includes("bayview");
+  const isVenueNorthBay =
+    venueCityText.includes("north bay") ||
+    venueCityText.includes("nipissing") ||
+    venueCityText.includes("canadore") ||
+    venueCityText.includes("chippewa") ||
+    venueCityText.includes("west ferris");
 
   let quickLunchSpots: CityDiningSpot[];
   let coffeeSpots: CityDiningSpot[];
@@ -352,6 +362,13 @@ export function getCityFuelAndFoodRecommendations(
         note: "Fresh breakfast sandwiches, wraps & baked goods.",
         address: "239 Raglan St S, Renfrew, ON",
       },
+      {
+        name: "Subway (Renfrew — O'Brien Rd)",
+        type: "Subs & Wraps",
+        distance: "~3 min from myFM Centre",
+        note: "Quick custom subs and wraps for between-game turnaround.",
+        address: "680 O'Brien Rd, Renfrew, ON",
+      },
     ];
     coffeeSpots = [
       {
@@ -376,6 +393,142 @@ export function getCityFuelAndFoodRecommendations(
         address: "Bonnechere Bakery & Bistro, Renfrew, ON",
       },
     ];
+  } else if (isVenueRichmondHill) {
+    quickLunchSpots = [
+      {
+        name: "Pita Pit (Bayview & Elgin Mills)",
+        type: "Pita Wraps & Protein Bowls",
+        distance: `3 min drive near ${venueLabel}`,
+        note: "Custom pita wraps & protein bowls; fast counter service between games.",
+        address: "10815 Bayview Ave, Richmond Hill, ON",
+      },
+      {
+        name: "Osmow's Shawarma (Richmond Hill)",
+        type: "Chicken & Rice Bowls",
+        distance: `3 min drive near ${venueLabel}`,
+        note: "Fast chicken/rice bowls & wraps right down Bayview Ave.",
+        address: "10815 Bayview Ave, Richmond Hill, ON",
+      },
+      {
+        name: "Freshii (Richmond Hill — Yonge & Elgin Mills)",
+        type: "Wraps, Bowls & Smoothies",
+        distance: `5 min drive near ${venueLabel}`,
+        note: "Energizing wraps, warm bowls & smoothies; mobile order ahead.",
+        address: "10720 Yonge St, Richmond Hill, ON",
+      },
+      {
+        name: "Firehouse Subs (Richmond Hill)",
+        type: "Hot & Cold Subs",
+        distance: `5 min drive near ${venueLabel}`,
+        note: "Hearty hot & cold subs with quick seating for athletes and parents.",
+        address: "10720 Yonge St, Richmond Hill, ON",
+      },
+      {
+        name: "Booster Juice (Richmond Hill)",
+        type: "Smoothies & Paninis",
+        distance: `4 min drive near ${venueLabel}`,
+        note: "Quick athlete smoothies & grilled paninis between tip-offs.",
+        address: "1070 Major Mackenzie Dr E, Richmond Hill, ON",
+      },
+    ];
+    coffeeSpots = [
+      {
+        name: "Tim Hortons (Bayview & Elgin Mills)",
+        distance: `3 min drive near ${venueLabel}`,
+        type: "Drive-Thru & Mobile Pickup",
+        note: "Fast drive-thru & mobile order pickup right down Bayview Ave.",
+        address: "10815 Bayview Ave, Richmond Hill, ON",
+      },
+      {
+        name: "Starbucks (Bayview & Elgin Mills)",
+        distance: `3 min drive near ${venueLabel}`,
+        type: "Espresso & Mobile Order",
+        note: "Espresso, breakfast sandwiches & mobile ahead order 3 mins from gym.",
+        address: "10815 Bayview Ave, Richmond Hill, ON",
+      },
+      {
+        name: "Aroma Espresso Bar (Richmond Hill)",
+        distance: `5 min drive near ${venueLabel}`,
+        type: "Sit Down & Wi-Fi",
+        note: "Sit-down espresso, fresh pastries & Wi-Fi for parents between games.",
+        address: "10720 Yonge St, Richmond Hill, ON",
+      },
+      {
+        name: "COBS Bread (Elgin Mills)",
+        distance: `3 min drive near ${venueLabel}`,
+        type: "Bakery & Morning Fuel",
+        note: "Fresh bagels, scones & baked goods for early morning tip-offs.",
+        address: "10815 Bayview Ave, Richmond Hill, ON",
+      },
+    ];
+  } else if (isVenueNorthBay) {
+    quickLunchSpots = [
+      {
+        name: "Pita Pit (North Bay — McKeown Ave)",
+        type: "Pita Wraps & Protein Bowls",
+        distance: `4 min drive near ${venueLabel}`,
+        note: "Fresh pita wraps & protein bowls; fast team takeout between games.",
+        address: "955 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Quesada Burritos & Tacos (North Bay)",
+        type: "Burritos & Rice Bowls",
+        distance: `4 min drive near ${venueLabel}`,
+        note: "Fast burritos, bowls & tacos right off McKeown Ave.",
+        address: "945 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Subway (North Bay — McKeown Ave)",
+        type: "Subs & Wraps",
+        distance: `4 min drive near ${venueLabel}`,
+        note: "Quick custom subs and wraps for fast between-game turnaround.",
+        address: "915 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Stacked Pancake & Breakfast House (North Bay)",
+        type: "Breakfast & Lunch",
+        distance: `4 min drive near ${venueLabel}`,
+        note: "Hearty breakfast, sandwiches & quick sit-down lunch.",
+        address: "935 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Booster Juice (North Bay)",
+        type: "Smoothies & Paninis",
+        distance: `5 min drive near ${venueLabel}`,
+        note: "Quick smoothies & paninis for athlete hydration between games.",
+        address: "1500 Fisher St, North Bay, ON",
+      },
+    ];
+    coffeeSpots = [
+      {
+        name: "Tim Hortons (McKeown Ave, North Bay)",
+        distance: `3 min drive near ${venueLabel}`,
+        type: "Drive-Thru & Mobile Pickup",
+        note: "Fast drive-thru & mobile order pickup before morning tip-off.",
+        address: "915 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Starbucks (McKeown Ave, North Bay)",
+        distance: `4 min drive near ${venueLabel}`,
+        type: "Espresso & Mobile Order",
+        note: "Espresso, breakfast sandwiches & mobile order ahead.",
+        address: "955 McKeown Ave, North Bay, ON",
+      },
+      {
+        name: "Twiggs Coffee Roasters (North Bay)",
+        distance: `5 min drive near ${venueLabel}`,
+        type: "Local Specialty Coffee",
+        note: "Local specialty coffee, fresh baked goods & sit-down lounge.",
+        address: "473 Fraser St, North Bay, ON",
+      },
+      {
+        name: "McDonald's / McCafé (McKeown Ave)",
+        distance: `4 min drive near ${venueLabel}`,
+        type: "Drive-Thru",
+        note: "Quick drive-thru coffee & breakfast sandwiches.",
+        address: "940 McKeown Ave, North Bay, ON",
+      },
+    ];
   } else {
     quickLunchSpots = [];
     coffeeSpots = [];
@@ -386,6 +539,8 @@ export function getCityFuelAndFoodRecommendations(
   const isHotelMississauga = hotelCityText.includes("mississauga");
   const isHotelBrampton = hotelCityText.includes("brampton") || hotelCityText.includes("westcreek");
   const isHotelRenfrew = hotelCityText.includes("renfrew") || isVenueRenfrew;
+  const isHotelRichmondHill = hotelCityText.includes("richmond hill") || isVenueRichmondHill;
+  const isHotelNorthBay = hotelCityText.includes("north bay") || isVenueNorthBay;
 
   let dinnerSpots: CityDiningSpot[];
   if (isHotelOakville) {
@@ -425,6 +580,20 @@ export function getCityFuelAndFoodRecommendations(
         note: "Easy group seating for parents & players",
         phone: "(289) 291-0022",
         address: "478 Dundas St W, Oakville, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Boston Pizza (Oakville — Dorval)",
+        type: "Pasta, Pizza & Team Tables",
+        distance: `4 min drive from ${hotelLabel}`,
+        note: "Classic team carb-load spot with easy large group reservations.",
+        phone: "(905) 338-0001",
+        address: "2011 Winston Park Dr, Oakville, ON",
         votes: 0,
         seats: 0,
         players: 0,
@@ -477,6 +646,20 @@ export function getCityFuelAndFoodRecommendations(
         percentage: 0,
         isLeading: false,
       },
+      {
+        name: "Beertown Public House (Mississauga)",
+        type: "Team Sit-Down & Large Groups",
+        distance: `6 min drive from ${hotelLabel}`,
+        note: "Large group tables and athlete-friendly menu near Square One.",
+        phone: "(905) 277-2337",
+        address: "100 City Centre Dr, Mississauga, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
     ];
   } else if (isHotelBrampton) {
     dinnerSpots = [
@@ -522,6 +705,20 @@ export function getCityFuelAndFoodRecommendations(
         percentage: 0,
         isLeading: false,
       },
+      {
+        name: "Scaddabush / East Side Mario's (Brampton)",
+        type: "Pasta & Team Tables",
+        distance: `6 min drive from ${hotelLabel}`,
+        note: "Hearty pasta, salad & bread for hungry teams.",
+        phone: "(905) 458-9200",
+        address: "10020 Hurontario St, Brampton, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
     ];
   } else if (isHotelRenfrew) {
     dinnerSpots = [
@@ -560,6 +757,166 @@ export function getCityFuelAndFoodRecommendations(
         note: "Easy team pizza, pasta & sub takeout.",
         phone: "",
         address: "194 Raglan St S, Renfrew, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Boston Pizza (Renfrew)",
+        type: "Pasta, Pizza & Team Tables",
+        distance: "~4 min from myFM Centre",
+        note: "Team pasta, pizza & group seating on O'Brien Rd.",
+        phone: "",
+        address: "640 O'Brien Rd, Renfrew, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+    ];
+  } else if (isHotelRichmondHill) {
+    dinnerSpots = [
+      {
+        name: "Boston Pizza (Richmond Hill — Yonge & Major Mackenzie)",
+        type: "Pasta, Pizza & Team Tables",
+        distance: `6 min drive from ${hotelLabel}`,
+        note: "Classic team carb-load spot with pasta, pizza & easy large group reservations.",
+        phone: "(905) 780-2222",
+        address: "10060 Yonge St, Richmond Hill, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "East Side Mario's (Richmond Hill — Yonge St)",
+        type: "Pasta & Team Tables",
+        distance: `5 min drive from ${hotelLabel}`,
+        note: "All-you-can-eat soup, salad, bread & hearty pasta plates for hungry teams.",
+        phone: "(905) 737-4444",
+        address: "10909 Yonge St, Richmond Hill, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Jack Astor's Bar & Grill (Richmond Hill — Hwy 7)",
+        type: "Team Sit-Down & Large Groups",
+        distance: `9 min drive from ${hotelLabel}`,
+        note: "Accommodates 20+ player & parent tables with high-energy group seating.",
+        phone: "(905) 881-5225",
+        address: "155 East Beaver Creek Rd, Richmond Hill, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Scaddabush Italian Kitchen & Bar (Richmond Hill)",
+        type: "Pasta & Shareable Platters",
+        distance: `10 min drive from ${hotelLabel}`,
+        note: "Fresh pasta bowls & shareable team platters; great for team dinners.",
+        phone: "(905) 597-2874",
+        address: "155 York Blvd, Richmond Hill, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Lone Star Texas Grill (Richmond Hill — Hwy 7)",
+        type: "Casual / Group Seating",
+        distance: `10 min drive from ${hotelLabel}`,
+        note: "Spacious booths & group tables for players, coaches, and families.",
+        phone: "(905) 709-3331",
+        address: "125 York Blvd, Richmond Hill, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+    ];
+  } else if (isHotelNorthBay) {
+    dinnerSpots = [
+      {
+        name: "Boston Pizza (North Bay — Lakeshore Dr)",
+        type: "Pasta, Pizza & Team Tables",
+        distance: `7 min drive from ${hotelLabel}`,
+        note: "Team favorite for pasta, pizza & large group tables.",
+        phone: "(705) 495-2222",
+        address: "770 Lakeshore Dr, North Bay, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "East Side Mario's (North Bay — McKeown Ave)",
+        type: "Pasta & Team Tables",
+        distance: `4 min drive from ${hotelLabel}`,
+        note: "Hearty pasta, pizza & unlimited salad/bread for large team groups.",
+        phone: "(705) 474-6666",
+        address: "955 McKeown Ave, North Bay, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Cecil's Brewhouse & Kitchen (North Bay)",
+        type: "Team Sit-Down & Large Groups",
+        distance: `6 min drive from ${hotelLabel}`,
+        note: "Spacious downtown sit-down dining for players, coaches & families.",
+        phone: "(705) 472-8600",
+        address: "300 Wyld St, North Bay, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "Montana's BBQ & Bar (North Bay — McKeown Ave)",
+        type: "Casual / Group Seating",
+        distance: `4 min drive from ${hotelLabel}`,
+        note: "Large booths & group-friendly menu close to hotels and gyms.",
+        phone: "(705) 495-4999",
+        address: "960 McKeown Ave, North Bay, ON",
+        votes: 0,
+        seats: 0,
+        players: 0,
+        adults: 0,
+        percentage: 0,
+        isLeading: false,
+      },
+      {
+        name: "The Station Tap House & Steak Co. (North Bay)",
+        type: "Team Sit-Down",
+        distance: `6 min drive from ${hotelLabel}`,
+        note: "Accommodates larger team & parent groups with varied menu.",
+        phone: "(705) 476-5400",
+        address: "603 Oak St E, North Bay, ON",
         votes: 0,
         seats: 0,
         players: 0,

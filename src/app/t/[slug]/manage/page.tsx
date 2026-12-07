@@ -9,7 +9,7 @@ import RunSheetClient from "../run-sheet-client";
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ slug: string }> | { slug: string };
+  params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const resolvedParams = await Promise.resolve(params);
   let rawSlug = resolvedParams?.slug || "test-team";
@@ -49,7 +49,7 @@ const SEED_OAKVILLE_FALLBACK = {
 export default async function ManageRunSheetPage({
   params,
 }: {
-  params: Promise<{ slug: string }> | { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
   const resolvedParams = await Promise.resolve(params);
   let rawSlug = resolvedParams?.slug || "test-team";

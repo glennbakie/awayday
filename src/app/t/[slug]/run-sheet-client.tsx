@@ -1096,7 +1096,6 @@ function RunSheetContent({
   const [suggestAuthor, setSuggestAuthor] = useState("");
 
   const [isVoteLocked, setIsVoteLocked] = useState(false);
-  const [pollTestMode, setPollTestMode] = useState<"live" | "open" | "lock_soon" | "locked">("live");
   const [userVotedOptionId, setUserVotedOptionId] = useState<string | null>(null);
   const [userParty, setUserParty] = useState({ players: 1, parents: 1 });
   const [userFinalAttendance, setUserFinalAttendance] = useState<"attending" | "declined" | null>(null);
@@ -1728,7 +1727,7 @@ function RunSheetContent({
     ? tournament.hotel.address
     : lastSatGame?.venueAddress || lastSatGame?.city || tournament.city || "";
 
-  const cityFuel = getCityFuelAndFoodRecommendations(
+  const staticCityFuel = getCityFuelAndFoodRecommendations(
     tournament.city || primarySatGame?.city || "Host City",
     dinnerAnchorAddress,
     {
@@ -1738,6 +1737,119 @@ function RunSheetContent({
       hotelName: dinnerAnchorHotelName,
     }
   );
+
+  const [dynamicFuel, setDynamicFuel] = useState<{
+    key: string;
+    quickLunchSpots: typeof staticCityFuel.quickLunchSpots;
+    dinnerSpots: typeof staticCityFuel.dinnerSpots;
+    coffeeSpots: typeof staticCityFuel.coffeeSpots;
+  } | null>(null);
+  const [isLoadingDynamicFuel, setIsLoadingDynamicFuel] = useState(false);
+
+  const fuelLookupKey = `${tournament.city || ""}|${primarySatVenueLabel}|${dinnerAnchorAddress}`.toLowerCase().trim();
+
+  useEffect(() => {
+    const needsDynamic =
+      staticCityFuel.quickLunchSpots.length === 0 ||
+      staticCityFuel.dinnerSpots.length === 0 ||
+      staticCityFuel.coffeeSpots.length === 0;
+    if (!needsDynamic) return;
+    if (dynamicFuel && dynamicFuel.key === fuelLookupKey) return;
+
+    const storageKey = `awayday_venue_fuel_v1_${fuelLookupKey}`;
+    try {
+      const cached = window.localStorage.getItem(storageKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (
+          Array.isArray(parsed?.quickLunchSpots) &&
+          parsed.quickLunchSpots.length > 0 &&
+          Array.isArray(parsed?.dinnerSpots) &&
+          parsed.dinnerSpots.length > 0
+        ) {
+          setDynamicFuel({
+            key: fuelLookupKey,
+            quickLunchSpots: parsed.quickLunchSpots,
+            dinnerSpots: parsed.dinnerSpots,
+            coffeeSpots: Array.isArray(parsed.coffeeSpots) ? parsed.coffeeSpots : [],
+          });
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    setIsLoadingDynamicFuel(true);
+    fetch("/api/venue-fuel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        city: tournament.city || primarySatGame?.city || "",
+        venueName: primarySatVenueLabel,
+        venueAddress: primarySatGame?.venueAddress || tournament.primaryHubAddress || "",
+        hotelName: dinnerAnchorHotelName,
+        hotelAddress: dinnerAnchorAddress,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        const payload = {
+          key: fuelLookupKey,
+          quickLunchSpots: Array.isArray(data.quickLunchSpots) ? data.quickLunchSpots : [],
+          dinnerSpots: Array.isArray(data.dinnerSpots) ? data.dinnerSpots : [],
+          coffeeSpots: Array.isArray(data.coffeeSpots) ? data.coffeeSpots : [],
+        };
+        setDynamicFuel(payload);
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(payload));
+        } catch {
+          // ignore quota errors
+        }
+      })
+      .catch(() => {
+        // non-fatal
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDynamicFuel(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    fuelLookupKey,
+    staticCityFuel.quickLunchSpots.length,
+    staticCityFuel.dinnerSpots.length,
+    staticCityFuel.coffeeSpots.length,
+    dynamicFuel,
+    tournament.city,
+    primarySatGame?.city,
+    primarySatGame?.venueAddress,
+    primarySatVenueLabel,
+    tournament.primaryHubAddress,
+    dinnerAnchorHotelName,
+    dinnerAnchorAddress,
+  ]);
+
+  const activeDynamic = dynamicFuel && dynamicFuel.key === fuelLookupKey ? dynamicFuel : null;
+  const cityFuel = {
+    corridorFoodSpots: staticCityFuel.corridorFoodSpots,
+    quickLunchSpots:
+      staticCityFuel.quickLunchSpots.length > 0
+        ? staticCityFuel.quickLunchSpots
+        : activeDynamic?.quickLunchSpots || [],
+    dinnerSpots:
+      staticCityFuel.dinnerSpots.length > 0
+        ? staticCityFuel.dinnerSpots
+        : activeDynamic?.dinnerSpots || [],
+    coffeeSpots:
+      staticCityFuel.coffeeSpots.length > 0
+        ? staticCityFuel.coffeeSpots
+        : activeDynamic?.coffeeSpots || [],
+  };
   const coffeeSpots = cityFuel.coffeeSpots;
   const quickLunchSpots = cityFuel.quickLunchSpots;
   const corridorFoodSpots = cityFuel.corridorFoodSpots;
@@ -1762,33 +1874,41 @@ function RunSheetContent({
     mapDinnerSpotsToMealOptions(cityFuel.dinnerSpots)
   );
 
-  // Sync dinner poll options when tournament city, hotel, or games change
+  // Sync dinner poll options when tournament city, hotel, games, or dynamic fuel change
   useEffect(() => {
     const recommendedDinner = mapDinnerSpotsToMealOptions(cityFuel.dinnerSpots);
+    if (recommendedDinner.length === 0) return;
     setOptions((prev) => {
       const anchorText = `${dinnerAnchorAddress} ${tournament.city || ""} ${primarySatVenueLabel}`.toLowerCase();
       const isMississaugaAnchor = anchorText.includes("mississauga");
       const isOakvilleAnchor = anchorText.includes("oakville") || anchorText.includes("burlington");
       const isBramptonAnchor = anchorText.includes("brampton");
       const isRenfrewAnchor = anchorText.includes("renfrew") || anchorText.includes("myfm");
+      const isRichmondHillAnchor = anchorText.includes("richmond hill") || anchorText.includes("holy trinity");
+      const isNorthBayAnchor = anchorText.includes("north bay");
       const hasBramptonSpots = prev.some((o) => /brampton|orion gate|westcreek/i.test(`${o.name} ${o.address}`));
       const hasOakvilleSpots = prev.some((o) => /oakville/i.test(`${o.name} ${o.address}`));
       const hasMississaugaSpots = prev.some((o) => /mississauga|heartland|square one/i.test(`${o.name} ${o.address}`));
       const hasRenfrewSpots = prev.some((o) => /renfrew/i.test(`${o.name} ${o.address}`));
+      const hasRichmondHillSpots = prev.some((o) => /richmond hill/i.test(`${o.name} ${o.address}`));
+      const hasNorthBaySpots = prev.some((o) => /north bay/i.test(`${o.name} ${o.address}`));
 
       if (
+        prev.length === 0 ||
         (isMississaugaAnchor && !hasMississaugaSpots) ||
         (isOakvilleAnchor && !hasOakvilleSpots) ||
         (isRenfrewAnchor && !hasRenfrewSpots) ||
+        (isRichmondHillAnchor && !hasRichmondHillSpots) ||
+        (isNorthBayAnchor && !hasNorthBaySpots) ||
         (isBramptonAnchor && !hasBramptonSpots && (hasOakvilleSpots || hasMississaugaSpots)) ||
         (!isDemoSlug && !isBramptonAnchor && hasBramptonSpots) ||
-        (!isMississaugaAnchor && !isOakvilleAnchor && !isBramptonAnchor && !isRenfrewAnchor && prev.length > 0 && !prev.some((o) => o.isCustom))
+        (activeDynamic && !prev.some((o) => o.isCustom) && prev[0]?.name !== recommendedDinner[0]?.name)
       ) {
         return recommendedDinner;
       }
       return prev;
     });
-  }, [tournament.city, tournament.hotel.address, dinnerAnchorAddress, games]);
+  }, [tournament.city, tournament.hotel.address, dinnerAnchorAddress, games, activeDynamic]);
 
   const [vaultTournaments, setVaultTournaments] = useState<VaultTournament[]>([]);
 
@@ -3860,7 +3980,7 @@ function RunSheetContent({
     ? game1EndMinutes - 30
     : (lastDay1Game.tipOffMinutes ?? 1080) - 30;
 
-  // Evaluate Poll Lock & Lock-Soon state from Live Clock or Manager Poll Time-Travel Toggle
+  // Evaluate Poll Lock & Lock-Soon state from Live Clock
   const liveClockDate = new Date(nowMs);
   const liveClockMinutes = liveClockDate.getHours() * 60 + liveClockDate.getMinutes();
   const isTournamentWeekendDay =
@@ -3870,19 +3990,8 @@ function RunSheetContent({
     !liveClockLocked &&
     (!isTournamentWeekendDay || (liveClockMinutes >= voteClosingMinutes - 90 && liveClockMinutes < voteClosingMinutes));
 
-  const isPollLocked =
-    pollTestMode === "locked"
-      ? true
-      : pollTestMode === "open" || pollTestMode === "lock_soon"
-        ? false
-        : liveClockLocked;
-
-  const isPollLockSoon =
-    pollTestMode === "lock_soon"
-      ? true
-      : pollTestMode === "open" || pollTestMode === "locked"
-        ? false
-        : liveClockLockSoon;
+  const isPollLocked = liveClockLocked;
+  const isPollLockSoon = liveClockLockSoon;
 
   const handleVote = (targetId: string) => {
     if (isPollLocked) return;
@@ -5371,7 +5480,7 @@ function RunSheetContent({
 
           const bufferMins = nextGame.warmupBufferMin || 30;
           const nextArrival = getArrivalCallMinutes(nextGame.tipOffMinutes, bufferMins);
-          const nextDepart = nextArrival - nextGame.hotelTravelMin;
+          // nextDepart removed
           const isAwayHero =
             (nextGame.jerseyColor || "").toLowerCase().includes("away") ||
             (nextGame.jerseyColor || "").toLowerCase().includes("black") ||
@@ -5536,33 +5645,12 @@ function RunSheetContent({
                       ? { time: match[1], meridiem: match[2].toUpperCase() }
                       : { time: formatted, meridiem: "" };
                   };
-                  const heroDepartParts = splitHeroTime(nextDepart);
                   const heroArriveParts = splitHeroTime(nextArrival);
                   const heroTipParts = splitHeroTime(nextGame.tipOffMinutes);
                   return (
                     <>
-                      {/* Unified 2-Column or 3-Column Timing Strip (Depart hidden when no hotel is set) */}
-                      <div
-                        className={`border-y border-[#E6E0D6] py-4 my-3.5 grid text-center ${
-                          hasRealHotel ? "grid-cols-3" : "grid-cols-2"
-                        }`}
-                      >
-                        {hasRealHotel && (
-                          <div className="px-1 flex flex-col items-center">
-                            <div className="flex items-center gap-1 text-[11px] font-bold tracking-wider text-[#6B7280] uppercase">
-                              <Car className="w-4 h-4 text-[#6B7280]" strokeWidth={2} aria-hidden="true" />
-                              <span>DEPART</span>
-                            </div>
-                            <span className="text-2xl font-black text-[#0F1E36] tracking-tight tabular-nums mt-1 leading-none">
-                              {tournament.schedulePending ? "TBD" : heroDepartParts.time}
-                            </span>
-                            {!tournament.schedulePending && heroDepartParts.meridiem && (
-                              <span className="text-[11px] font-semibold text-[#6B7280] mt-1">
-                                {heroDepartParts.meridiem}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                      {/* Unified 2-Column Timing Strip (ARRIVE & TIP-OFF only) */}
+                      <div className="border-y border-[#E6E0D6] py-4 my-3.5 grid grid-cols-2 text-center">
 
                         <div className="px-1 flex flex-col items-center">
                           <div className="flex items-center gap-1 text-[11px] font-bold tracking-wider text-[#6B7280] uppercase">
@@ -5896,7 +5984,7 @@ function RunSheetContent({
               }) || effectiveTournamentCity;
             const bufferMins = game.warmupBufferMin || 30;
             const arrivalMinutes = getArrivalCallMinutes(game.tipOffMinutes, bufferMins);
-            const departMinutes = arrivalMinutes - game.hotelTravelMin;
+            // departMinutes removed
             const gameAlerts = alerts.filter(a => a.gameId === game.id);
             const showDayHeader = index === 0 || game.dayLabel !== games[index - 1]?.dayLabel;
             const isAwayCard =
@@ -6229,7 +6317,6 @@ function RunSheetContent({
                       ? { time: match[1], meridiem: match[2].toUpperCase() }
                       : { time: formatted, meridiem: "" };
                   };
-                  const departParts = splitFormattedTime(departMinutes);
                   const arriveParts = splitFormattedTime(arrivalMinutes);
                   const tipParts = splitFormattedTime(game.tipOffMinutes);
                   const destinationQuery = encodeURIComponent(
@@ -6239,28 +6326,8 @@ function RunSheetContent({
 
                   return (
                     <>
-                      {/* Full 2-Column or 3-Column Time Grid (Depart hidden when no hotel is set) */}
-                      <div
-                        className={`border-y border-[#E6E0D6] py-4 my-4 grid text-center ${
-                          hasRealHotel ? "grid-cols-3" : "grid-cols-2"
-                        }`}
-                      >
-                        {hasRealHotel && (
-                          <div className="px-1 flex flex-col items-center">
-                            <div className="flex items-center gap-1 text-[11px] font-bold tracking-wider text-[#6B7280] uppercase">
-                              <Car className="w-4 h-4 text-[#6B7280]" strokeWidth={2} aria-hidden="true" />
-                              <span>DEPART</span>
-                            </div>
-                            <span className="text-2xl font-black text-[#0F1E36] tracking-tight tabular-nums mt-1 leading-none">
-                              {tournament.schedulePending ? "TBD" : departParts.time}
-                            </span>
-                            {!tournament.schedulePending && departParts.meridiem && (
-                              <span className="text-[11px] font-semibold text-[#6B7280] mt-1">
-                                {departParts.meridiem}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                      {/* Full 2-Column Time Grid (ARRIVE & TIP-OFF only) */}
+                      <div className="border-y border-[#E6E0D6] py-4 my-4 grid grid-cols-2 text-center">
 
                         <div className="px-1 flex flex-col items-center">
                           <div className="flex items-center gap-1 text-[11px] font-bold tracking-wider text-[#6B7280] uppercase">
@@ -6634,36 +6701,10 @@ function RunSheetContent({
                     </div>
                   ))
                 ) : (
-                  <div className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#CFC7B8] space-y-2.5">
-                    <div className="text-xs font-black text-[#0F1E36]">
-                      Explore Verified Spots Near {primarySatVenueLabel}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <a
-                        href={getGoogleMapsSearchUrl(`Coffee & Drive-Thru near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Coffee &amp; Drive-Thru Near Venue
-                      </a>
-                      <a
-                        href={getGoogleMapsSearchUrl(`Quick lunch & wraps near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Quick Lunch Near Venue
-                      </a>
-                      <a
-                        href={getGoogleMapsSearchUrl(`Team dinner & large group restaurants in ${tournament.city || primarySatVenueLabel}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Team Dinner &amp; Large Groups
-                      </a>
-                    </div>
+                  <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
+                    {isLoadingDynamicFuel
+                      ? `Finding top quick-lunch spots near ${primarySatVenueLabel}...`
+                      : `No quick-lunch spots loaded yet for ${primarySatVenueLabel}.`}
                   </div>
                 )}
               </div>
@@ -6671,40 +6712,6 @@ function RunSheetContent({
           ) : (
             /* DINNER: FORMAL CONSENSUS & RESERVATION POLL */
             <div className="bg-white rounded-[26px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.08)] p-4 transition-all duration-300 ease-out animate-in fade-in-50 slide-in-from-bottom-2 space-y-3.5">
-              {/* Manager "Poll Time-Travel" Dev Toggle */}
-              {isAdmin && (
-                <div className="bg-[#F7F6F2] border border-[#DCE1E7] rounded-xl p-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-                      Manager Poll Time-Travel
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500">
-                      State: {isPollLocked ? "Locked" : isPollLockSoon ? "Lock Soon" : "Open"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1 bg-white p-1 rounded-md border border-[#DCE1E7]">
-                    {([
-                      { id: "live", label: "Live Clock" },
-                      { id: "open", label: "Force Open" },
-                      { id: "lock_soon", label: "Lock Soon" },
-                      { id: "locked", label: "Force Locked" },
-                    ] as const).map((mode) => (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => setPollTestMode(mode.id)}
-                        className={`py-1.5 px-1 rounded text-[10px] font-bold transition-all cursor-pointer truncate ${
-                          pollTestMode === mode.id
-                            ? "bg-[#EFEFEA] text-[#0B192C] border border-[#D1D5DB] shadow-2xs"
-                            : "text-slate-500 hover:text-[#0B192C]"
-                        }`}
-                      >
-                        {mode.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black tracking-tight uppercase text-[#0B192C] flex items-center gap-1.5">
@@ -6966,36 +6973,10 @@ function RunSheetContent({
 
               <div className="space-y-2.5 pt-0.5">
                 {options.length === 0 ? (
-                  <div className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#CFC7B8] space-y-2.5">
-                    <div className="text-xs font-black text-[#0F1E36]">
-                      Explore Verified Spots Near {primarySatVenueLabel}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <a
-                        href={getGoogleMapsSearchUrl(`Coffee & Drive-Thru near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Coffee &amp; Drive-Thru Near Venue
-                      </a>
-                      <a
-                        href={getGoogleMapsSearchUrl(`Quick lunch near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Quick Lunch Near Venue
-                      </a>
-                      <a
-                        href={getGoogleMapsSearchUrl(`Team dinner & large group restaurants in ${tournament.city || primarySatVenueLabel}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                      >
-                        Team Dinner &amp; Large Groups
-                      </a>
-                    </div>
+                  <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
+                    {isLoadingDynamicFuel
+                      ? `Finding top team dinner spots near ${primarySatVenueLabel}...`
+                      : `No team dinner spots loaded yet for ${primarySatVenueLabel}.`}
                   </div>
                 ) : options.map(option => {
                   const totalVotes = totalPollVotes;
@@ -7238,35 +7219,11 @@ function RunSheetContent({
                 </div>
               ))
             ) : (
-              <div className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#CFC7B8] space-y-2.5">
-                <div className="text-xs font-black text-[#0F1E36]">
-                  Explore Verified Spots Near {primarySatVenueLabel}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <a
-                    href={getGoogleMapsSearchUrl(`Coffee & Drive-Thru near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                  >
-                    Coffee &amp; Drive-Thru Near Venue
-                  </a>
-                  <a
-                    href={getGoogleMapsSearchUrl(`Quick lunch near ${primarySatVenueLabel} ${tournament.city || ""}`)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                  >
-                    Quick Lunch Near Venue
-                  </a>
-                  <a
-                    href={getGoogleMapsSearchUrl(`Team dinner & large groups in ${tournament.city || primarySatVenueLabel}`)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 text-center transition-colors"
-                  >
-                    Team Dinner &amp; Large Groups
-                  </a>
+              <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] space-y-2.5">
+                <div className="text-xs text-slate-600 font-semibold">
+                  {isLoadingDynamicFuel
+                    ? `Finding top coffee & pit stops near ${primarySatVenueLabel}...`
+                    : `No coffee spots loaded yet for ${primarySatVenueLabel}.`}
                 </div>
                 <button
                   type="button"

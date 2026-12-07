@@ -10,7 +10,7 @@ import {
 
 export async function GET(
   _req: NextRequest,
-  context: { params: Promise<{ slug: string }> | { slug: string } }
+  context: { params: Promise<{ slug: string }> }
 ) {
   try {
     const resolvedParams = await Promise.resolve(context.params);
@@ -279,7 +279,7 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  context: { params: Promise<{ slug: string }> | { slug: string } }
+  context: { params: Promise<{ slug: string }> }
 ) {
   try {
     const resolvedParams = await Promise.resolve(context.params);
@@ -617,7 +617,7 @@ export async function PATCH(
 
 export async function DELETE(
   _req: NextRequest,
-  context: { params: Promise<{ slug: string }> | { slug: string } }
+  context: { params: Promise<{ slug: string }> }
 ) {
   try {
     const resolvedParams = await Promise.resolve(context.params);

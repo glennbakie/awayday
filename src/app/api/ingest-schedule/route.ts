@@ -5,6 +5,7 @@ import {
   computeTravelCorridor,
   getCityFuelAndFoodRecommendations,
 } from "@/lib/corridor-engine";
+import { generateDynamicVenueFuel } from "@/lib/venue-fuel";
 import { mergeAndDedupeGames, applyPartialTextPatchToGames, resolveVenueCity, inferCityFromContext } from "@/lib/parse-schedule";
 
 export interface ExtractedGame {
@@ -947,10 +948,46 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    const fuelRecommendations = getCityFuelAndFoodRecommendations(
+    let fuelRecommendations = getCityFuelAndFoodRecommendations(
       resolvedCity,
-      hotelPayload.address
+      hotelPayload.address,
+      {
+        venueName: gamesOut[0]?.venueName,
+        venueAddress: gamesOut[0]?.venueAddress,
+        venueCity: resolvedCity,
+        hotelName: hotelPayload.name,
+      }
     );
+
+    if (
+      fuelRecommendations.quickLunchSpots.length === 0 ||
+      fuelRecommendations.dinnerSpots.length === 0
+    ) {
+      const dynamicFuel = await generateDynamicVenueFuel({
+        venueName: gamesOut[0]?.venueName,
+        venueAddress: gamesOut[0]?.venueAddress,
+        city: resolvedCity,
+        hotelName: hotelPayload.name,
+        hotelAddress: hotelPayload.address,
+      });
+      if (dynamicFuel) {
+        fuelRecommendations = {
+          ...fuelRecommendations,
+          quickLunchSpots:
+            fuelRecommendations.quickLunchSpots.length > 0
+              ? fuelRecommendations.quickLunchSpots
+              : dynamicFuel.quickLunchSpots,
+          dinnerSpots:
+            fuelRecommendations.dinnerSpots.length > 0
+              ? fuelRecommendations.dinnerSpots
+              : dynamicFuel.dinnerSpots,
+          coffeeSpots:
+            fuelRecommendations.coffeeSpots.length > 0
+              ? fuelRecommendations.coffeeSpots
+              : dynamicFuel.coffeeSpots,
+        };
+      }
+    }
 
     const tournamentObject = {
       name: resolvedTournamentName,
