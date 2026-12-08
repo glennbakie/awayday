@@ -4597,7 +4597,7 @@ function RunSheetContent({
       return;
     }
 
-    const storageKey = `awayday_travel_route_v1_${activeTravelRouteKey}`;
+    const storageKey = `awayday_travel_route_v2_${activeTravelRouteKey}`;
     try {
       const cachedRaw = window.localStorage.getItem(storageKey);
       if (cachedRaw) {

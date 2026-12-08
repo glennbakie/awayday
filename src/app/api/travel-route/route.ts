@@ -4,6 +4,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { generateContentWithAutoModel } from "@/lib/gemini-model";
 import {
   buildTravelRouteKey,
+  calibrateHighwayDurationMinutes,
+  formatDurationMinutes,
   type DynamicPitStop,
   type DynamicTravelRoutePayload,
 } from "@/lib/corridor-engine";
@@ -285,9 +287,11 @@ async function fetchOsrmDrivingRoute(
     ) {
       return null;
     }
+    const distanceKm = Math.max(1, Math.round(route.distance / 1000));
+    const rawDurationMinutes = Math.max(5, Math.round(route.duration / 60));
     return {
-      distanceKm: Math.max(1, Math.round(route.distance / 1000)),
-      durationMinutes: Math.max(5, Math.round(route.duration / 60)),
+      distanceKm,
+      durationMinutes: calibrateHighwayDurationMinutes(distanceKm, rawDurationMinutes),
     };
   } catch {
     return null;
@@ -398,25 +402,47 @@ CRITICAL RULES:
     const resolvedDistanceKm = osrm
       ? osrm.distanceKm
       : Math.max(1, Math.round(Number(parsed.distanceKm) || 0));
-    const resolvedDurationMinutes = osrm
+    const rawGeminiDurationMinutes = osrm
       ? osrm.durationMinutes
       : Math.max(5, Math.round(Number(parsed.durationMinutes) || 0));
+    const resolvedDurationMinutes = osrm
+      ? osrm.durationMinutes
+      : calibrateHighwayDurationMinutes(resolvedDistanceKm, rawGeminiDurationMinutes);
 
     if (resolvedDistanceKm <= 0 || resolvedDurationMinutes <= 0) return null;
+
+    const scaleFactor =
+      !osrm && rawGeminiDurationMinutes > 0 && resolvedDurationMinutes !== rawGeminiDurationMinutes
+        ? resolvedDurationMinutes / rawGeminiDurationMinutes
+        : 1;
 
     const normalizedStops: DynamicPitStop[] = (
       Array.isArray(parsed.pitStops) ? parsed.pitStops : []
     )
       .filter((s) => s && typeof s.town === "string" && s.town.trim().length > 0)
       .slice(0, 4)
-      .map((s) => ({
-        town: s.town.trim(),
-        highwayExit: (s.highwayExit || "Main Highway Corridor").trim(),
-        driveTimeFromOrigin: (s.driveTimeFromOrigin || "").trim(),
-        category: (s.category || "Fuel & Coffee").trim(),
-        fuelAndCoffeeOptions: (s.fuelAndCoffeeOptions || "").trim(),
-        addressQuery: (s.addressQuery || `${s.town.trim()}, ${s.highwayExit || ""}`).trim(),
-      }));
+      .map((s) => {
+        let driveTimeFromOrigin = (s.driveTimeFromOrigin || "").trim();
+        if (scaleFactor !== 1 && driveTimeFromOrigin) {
+          const hMatch = driveTimeFromOrigin.match(/(\d+)\s*h/i);
+          const mMatch = driveTimeFromOrigin.match(/(\d+)\s*m/i);
+          const parsedMins =
+            (hMatch ? parseInt(hMatch[1], 10) * 60 : 0) +
+            (mMatch ? parseInt(mMatch[1], 10) : 0);
+          if (parsedMins > 0) {
+            const scaledMins = Math.max(10, Math.round((parsedMins * scaleFactor) / 5) * 5);
+            driveTimeFromOrigin = `~${formatDurationMinutes(scaledMins)}`;
+          }
+        }
+        return {
+          town: s.town.trim(),
+          highwayExit: (s.highwayExit || "Main Highway Corridor").trim(),
+          driveTimeFromOrigin,
+          category: (s.category || "Fuel & Coffee").trim(),
+          fuelAndCoffeeOptions: (s.fuelAndCoffeeOptions || "").trim(),
+          addressQuery: (s.addressQuery || `${s.town.trim()}, ${s.highwayExit || ""}`).trim(),
+        };
+      });
 
     return {
       routeSummary:
@@ -450,9 +476,15 @@ export async function POST(req: NextRequest) {
     const routeKey = buildTravelRouteKey(origin, destination);
 
     // 1. Check Supabase cache first so repeated views load instantaneously
+    //    (bypass stale slow intercity routes whose implied speed is < 85 km/h)
     if (slug && !forceRefresh) {
       const cached = await readCachedTravelRouteFromSupabase(slug, routeKey);
-      if (cached) {
+      const isStaleSlowIntercity =
+        cached &&
+        cached.distanceKm >= 80 &&
+        cached.durationMinutes > 0 &&
+        cached.distanceKm / (cached.durationMinutes / 60) < 85;
+      if (cached && !isStaleSlowIntercity) {
         return NextResponse.json({
           success: true,
           source: "supabase-cache",

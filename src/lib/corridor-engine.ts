@@ -163,6 +163,22 @@ export function getCityFuelAndFoodRecommendations(
   };
 }
 
+export function calibrateHighwayDurationMinutes(
+  distanceKm: number,
+  rawDurationMinutes: number
+): number {
+  if (!Number.isFinite(rawDurationMinutes) || rawDurationMinutes <= 0) return 0;
+  const roundedRaw = Math.round(rawDurationMinutes);
+  if (!Number.isFinite(distanceKm) || distanceKm < 80) {
+    return roundedRaw;
+  }
+  const impliedSpeedKmh = distanceKm / (roundedRaw / 60);
+  if (impliedSpeedKmh < 88) {
+    return Math.max(5, Math.round((distanceKm / 92) * 60));
+  }
+  return roundedRaw;
+}
+
 export function formatDurationMinutes(totalMins: number): string {
   if (!Number.isFinite(totalMins) || totalMins <= 0) return "Calculating...";
   const rounded = Math.round(totalMins);
@@ -227,7 +243,14 @@ export function computeTravelCorridor(
   );
 
   const distanceKm = hasDynamicRoute ? Math.round(dynamicRoute!.distanceKm) : 0;
-  const durationMinutes = hasDynamicRoute ? Math.round(dynamicRoute!.durationMinutes) : 0;
+  const rawDurationMinutes = hasDynamicRoute ? Math.round(dynamicRoute!.durationMinutes) : 0;
+  const durationMinutes = hasDynamicRoute
+    ? calibrateHighwayDurationMinutes(distanceKm, rawDurationMinutes)
+    : 0;
+  const durationScaleFactor =
+    rawDurationMinutes > 0 && durationMinutes > 0 && durationMinutes !== rawDurationMinutes
+      ? durationMinutes / rawDurationMinutes
+      : 1;
   const durationHours = durationMinutes / 60;
 
   const outboundHighway = hasDynamicRoute
@@ -255,16 +278,23 @@ export function computeTravelCorridor(
     const addressQuery = (stop.addressQuery || `${town}, ${highwayExit}`).trim();
 
     let elapsedDriveLabel = (stop.driveTimeFromOrigin || "").trim();
+    const rawStopMins = parseDriveTimeLabelToMinutes(stop.driveTimeFromOrigin);
+    const scaledStopMins =
+      rawStopMins !== null && durationScaleFactor !== 1
+        ? Math.max(10, Math.round((rawStopMins * durationScaleFactor) / 5) * 5)
+        : rawStopMins;
+
     if (direction === "trip_home" && durationMinutes > 0) {
-      const outboundMins = parseDriveTimeLabelToMinutes(stop.driveTimeFromOrigin);
-      if (outboundMins !== null && outboundMins < durationMinutes) {
-        const returnMins = Math.max(15, Math.round((durationMinutes - outboundMins) / 5) * 5);
+      if (scaledStopMins !== null && scaledStopMins < durationMinutes) {
+        const returnMins = Math.max(15, Math.round((durationMinutes - scaledStopMins) / 5) * 5);
         elapsedDriveLabel = `~${formatDurationMinutes(returnMins)} into return drive`;
       } else {
         const frac = (index + 1) / (orderedPitStops.length + 1);
         const estMins = Math.max(15, Math.round((durationMinutes * frac) / 5) * 5);
         elapsedDriveLabel = `~${formatDurationMinutes(estMins)} into return drive`;
       }
+    } else if (scaledStopMins !== null && durationScaleFactor !== 1) {
+      elapsedDriveLabel = `~${formatDurationMinutes(scaledStopMins)} into drive`;
     } else if (elapsedDriveLabel && !/drive/i.test(elapsedDriveLabel)) {
       elapsedDriveLabel = `${elapsedDriveLabel} into drive`;
     } else if (!elapsedDriveLabel && durationMinutes > 0) {
