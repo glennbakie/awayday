@@ -8004,16 +8004,33 @@ function RunSheetContent({
                     <div className="h-4 w-16 rounded-md bg-slate-200 animate-pulse" />
                   </div>
                 ) : (
-                  <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="text-sm sm:text-base font-black text-[#0B192C] tabular-nums">
-                      {corridorPlan.durationLabel}
-                    </span>
-                    {corridorPlan.distanceKm > 0 && (
-                      <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-                        ({corridorPlan.distanceKm} km)
+                  <>
+                    <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
+                      <span className="text-sm sm:text-base font-black text-[#0B192C] tabular-nums">
+                        {corridorPlan.durationLabel}
                       </span>
+                      {corridorPlan.distanceKm > 0 && (
+                        <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                          ({corridorPlan.distanceKm} km road)
+                        </span>
+                      )}
+                    </div>
+                    {corridorPlan.isDynamicRoute && corridorPlan.pitStopBufferMinutes > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-[#DCE1E7] text-[10px] font-semibold text-slate-600 tabular-nums">
+                          {corridorPlan.totalDurationLabel} total
+                          {corridorPlan.stops.length > 0
+                            ? ` w/ ${corridorPlan.stops.length} ${corridorPlan.stops.length === 1 ? "stop" : "stops"}`
+                            : ` (+${corridorPlan.pitStopBufferMinutes}m buffer)`}
+                        </span>
+                        {corridorPlan.stops.length > 0 && (
+                          <span className="text-[10px] text-slate-500 tabular-nums">
+                            +{corridorPlan.pitStopBufferMinutes}m pit stops
+                          </span>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </div>
 

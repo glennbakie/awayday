@@ -44,6 +44,9 @@ export interface TravelCorridorPlan {
   distanceKm: number;
   durationMinutes: number;
   durationLabel: string;
+  pitStopBufferMinutes: number;
+  totalDurationMinutes: number;
+  totalDurationLabel: string;
   recommendedDepartureTitle: string;
   recommendedDepartureLabel: string;
   departureContextNote: string;
@@ -307,6 +310,11 @@ export function computeTravelCorridor(
       distanceKm,
       durationMinutes,
       durationLabel: hasDynamicRoute ? `~${formatDurationMinutes(durationMinutes)}` : "Calculating...",
+      pitStopBufferMinutes: hasDynamicRoute ? pitStopBufferMins : 0,
+      totalDurationMinutes: hasDynamicRoute ? durationMinutes + pitStopBufferMins : 0,
+      totalDurationLabel: hasDynamicRoute
+        ? `~${formatDurationMinutes(durationMinutes + pitStopBufferMins)}`
+        : "Calculating...",
       recommendedDepartureTitle: "Recommended Return Departure",
       recommendedDepartureLabel: options.schedulePending
         ? `Post-Finale (${finalDay})`
@@ -342,6 +350,11 @@ export function computeTravelCorridor(
     distanceKm,
     durationMinutes,
     durationLabel: hasDynamicRoute ? `~${formatDurationMinutes(durationMinutes)}` : "Calculating...",
+    pitStopBufferMinutes: hasDynamicRoute ? pitStopBufferMins : 0,
+    totalDurationMinutes: hasDynamicRoute ? durationMinutes + pitStopBufferMins : 0,
+    totalDurationLabel: hasDynamicRoute
+      ? `~${formatDurationMinutes(durationMinutes + pitStopBufferMins)}`
+      : "Calculating...",
     recommendedDepartureTitle: options.schedulePending
       ? "Hotel Base Camp Check-In Target"
       : "Recommended Departure Call",
