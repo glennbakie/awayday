@@ -4765,25 +4765,50 @@ function RunSheetContent({
     }
   };
 
+  const buildTeamShareMessage = (
+    t: {
+      teamName?: string;
+      name?: string;
+      dates?: string;
+      city?: string;
+      hotel?: { name?: string };
+      schedulePending?: boolean;
+    },
+    shareUrl: string
+  ): string => {
+    const team = t.teamName || "Our Team";
+    const tourney = t.name || "Away Weekend";
+    const dates = t.dates || "Upcoming";
+    const location = t.city || t.hotel?.name || "Tournament Venue";
+    const hotelLine =
+      t.hotel?.name && location !== t.hotel.name ? `\n🏨 Hotel: ${t.hotel.name}` : "";
+
+    if (t.schedulePending) {
+      return `🏀 ${team} – ${tourney} (${dates})\n📍 Location: ${location}${hotelLine}\n\nHere is our live AwayDay run-sheet. Hotel details and GPS directions are locked. Game times and court arrivals will sync here automatically once released:\n👉 ${shareUrl}`;
+    }
+
+    return `🏀 ${team} – ${tourney} (${dates})\n📍 Location: ${location}${hotelLine}\n\nHere is our live AwayDay run-sheet with gym arrival buffers, schedule, and team dining:\n👉 ${shareUrl}`;
+  };
+
   const handlePassToMyTeam = async () => {
     const cleanUrl = getCleanTeamUrl();
     if (!cleanUrl) return;
+    const fullMessage = buildTeamShareMessage(tournament, cleanUrl);
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share({
-          title: `${tournament.teamName || "Team"} — ${tournament.name || "AwayDay"}`,
-          text: `Here is our live AwayDay run-sheet:`,
-          url: cleanUrl,
+          title: `${tournament.teamName || "Team"} – ${tournament.name || "AwayDay"}`,
+          text: fullMessage,
         });
-        triggerQuickShareToast("Copied team run-sheet link!");
+        triggerQuickShareToast("Shared team run-sheet!");
         return;
       }
     } catch (err: any) {
       if (err?.name === "AbortError") return;
     }
     try {
-      await navigator.clipboard.writeText(cleanUrl);
-      triggerQuickShareToast("Copied team run-sheet link!");
+      await navigator.clipboard.writeText(fullMessage);
+      triggerQuickShareToast("Copied team run-sheet message!");
     } catch {
       // Ignore clipboard error
     }
@@ -4832,18 +4857,7 @@ function RunSheetContent({
   };
 
   const getShareBroadcastText = () => {
-    const team = tournament.teamName || "Our Team";
-    const tourney = tournament.name || "Away Weekend";
-    const dates = tournament.dates || "Upcoming";
-    const city = tournament.city || "";
-    const url = getCleanTeamUrl();
-    const hotelName = tournament.hotel?.name ? `\n🏨 Hotel: ${tournament.hotel.name}` : "";
-
-    if (tournament.schedulePending) {
-      return `🏀 ${team} – ${tourney} (${dates})\n📍 Location: ${city}${hotelName}\n\nHere is our live AwayDay run-sheet. Hotel details and GPS directions are locked. Game times and court arrivals will sync here automatically once released:\n👉 ${url}`;
-    }
-
-    return `🏀 ${team} – ${tourney} (${dates})\n📍 Location: ${city}${hotelName}\n\nHere is our live AwayDay run-sheet with gym arrival buffers, schedule, and team dining:\n👉 ${url}`;
+    return buildTeamShareMessage(tournament, getCleanTeamUrl());
   };
 
   const handleCopyBroadcast = async () => {
@@ -4860,14 +4874,10 @@ function RunSheetContent({
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         const cleanUrl = getCleanTeamUrl();
-        const textWithoutUrl = getShareBroadcastText()
-          .replace(cleanUrl, "")
-          .replace(/\s+\n/g, "\n")
-          .trim();
+        const fullMessage = buildTeamShareMessage(tournament, cleanUrl);
         await navigator.share({
-          title: `${tournament.teamName || "Team"} AwayDay Run-Sheet`,
-          text: textWithoutUrl,
-          url: cleanUrl,
+          title: `${tournament.teamName || "Team"} – ${tournament.name || "AwayDay"}`,
+          text: fullMessage,
         });
         return;
       }
