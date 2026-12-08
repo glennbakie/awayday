@@ -277,6 +277,27 @@ function pickPreferredString(a?: string, b?: string, preferIncoming = false): st
   return b.trim().length > a.trim().length ? b : a;
 }
 
+function combinePlaceholderOpponents(oppA?: string, oppB?: string): string {
+  const a = (oppA || "").replace(/\s+/g, " ").trim();
+  const b = (oppB || "").replace(/\s+/g, " ").trim();
+  if (!a) return b;
+  if (!b) return a;
+  if (a.toLowerCase() === b.toLowerCase()) return a;
+  if (a.toLowerCase().includes(b.toLowerCase())) return a;
+  if (b.toLowerCase().includes(a.toLowerCase())) return b;
+
+  const prefixA = a.match(/^([^:]{3,30}):\s*(.+)$/);
+  const prefixB = b.match(/^([^:]{3,30}):\s*(.+)$/);
+  if (
+    prefixA &&
+    prefixB &&
+    prefixA[1].trim().toLowerCase() === prefixB[1].trim().toLowerCase()
+  ) {
+    return `${prefixA[1].trim()}: ${prefixA[2].trim()} or ${prefixB[2].trim()}`;
+  }
+  return `${a} or ${b}`;
+}
+
 function mergeTwoGames<T extends MergeableGame>(
   existing: T,
   incoming: T,
@@ -289,6 +310,10 @@ function mergeTwoGames<T extends MergeableGame>(
   const rawTelemetryFlag = preferIncoming
     ? incoming.telemetryFlag || existing.telemetryFlag
     : existing.telemetryFlag || incoming.telemetryFlag;
+
+  const mergedOpponent = resolvedIsPlaceholder
+    ? combinePlaceholderOpponents(existing.opponent, incoming.opponent)
+    : pickPreferredString(existing.opponent, incoming.opponent, preferIncoming);
 
   return {
     ...existing,
@@ -306,7 +331,7 @@ function mergeTwoGames<T extends MergeableGame>(
     venueName: pickPreferredString(existing.venueName, incoming.venueName, preferIncoming),
     venueAddress: pickPreferredString(existing.venueAddress, incoming.venueAddress, preferIncoming),
     city: pickPreferredString(existing.city, incoming.city, preferIncoming),
-    opponent: pickPreferredString(existing.opponent, incoming.opponent, preferIncoming),
+    opponent: mergedOpponent,
     jerseyColor: pickPreferredString(existing.jerseyColor, incoming.jerseyColor, preferIncoming),
     telemetryTag:
       !resolvedIsPlaceholder && isPlaceholderTelemetry(rawTelemetryTag)
@@ -368,6 +393,7 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
   const orderedKeys: string[] = [];
   const keyByGameNumber = new Map<number, string>();
   const keyByTimeSlot = new Map<string, string>();
+  const placeholderKeyBySlot = new Map<string, string>();
   const placeholderKeysByDate = new Map<string, string[]>();
 
   for (const g of filtered) {
@@ -392,6 +418,10 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
         : `${dateKey}|${timeKey}|${oppKey}`;
 
     let matchedKey: string | undefined = byKey.has(dedupeKey) ? dedupeKey : undefined;
+
+    if (!matchedKey && isIncomingPlaceholder && slotKey && placeholderKeyBySlot.has(slotKey)) {
+      matchedKey = placeholderKeyBySlot.get(slotKey);
+    }
 
     if (!matchedKey && preferIncoming) {
       if (typeof g.gameNumber === "number" && keyByGameNumber.has(g.gameNumber) && isIncomingPlaceholder) {
@@ -428,6 +458,9 @@ export function mergeAndDedupeGames<T extends MergeableGame>(
         const list = placeholderKeysByDate.get(dateKey) || [];
         list.push(dedupeKey);
         placeholderKeysByDate.set(dateKey, list);
+        if (slotKey && !placeholderKeyBySlot.has(slotKey)) {
+          placeholderKeyBySlot.set(slotKey, dedupeKey);
+        }
       }
       if (typeof g.gameNumber === "number") {
         keyByGameNumber.set(g.gameNumber, dedupeKey);

@@ -444,6 +444,7 @@ function RunSheetContent({
   const [showInstallGuideModal, setShowInstallGuideModal] = useState<boolean>(false);
   const [isIosChrome, setIsIosChrome] = useState<boolean>(false);
   const [selectedVaultTournament, setSelectedVaultTournament] = useState<VaultTournament | null>(null);
+  const [pendingDeleteSlug, setPendingDeleteSlug] = useState<string | null>(null);
   const [showPassModal, setShowPassModal] = useState<boolean>(false);
   const [passCopied, setPassCopied] = useState<boolean>(false);
   const [passShareCopied, setPassShareCopied] = useState<boolean>(false);
@@ -2259,11 +2260,18 @@ function RunSheetContent({
     }
   };
 
-  const handleDeleteVaultTournament = async (target: VaultTournament) => {
+  const handleDeleteVaultTournament = async (
+    target: VaultTournament,
+    skipConfirm: boolean = false
+  ) => {
     const targetSlug = target.slug;
-    if (!window.confirm(`Permanently delete "${target.name || targetSlug}"? This cannot be undone.`)) {
+    if (
+      !skipConfirm &&
+      !window.confirm(`Permanently delete "${target.name || targetSlug}"? This cannot be undone.`)
+    ) {
       return;
     }
+    setPendingDeleteSlug(null);
 
     const deletedSet = getDeletedSlugsSet();
     deletedSet.add(targetSlug);
@@ -2277,15 +2285,27 @@ function RunSheetContent({
       window.localStorage.removeItem(`awayday_poll_options_v2_${targetSlug}`);
       window.localStorage.removeItem(`awayday_games_sprint1_${targetSlug}`);
       window.localStorage.removeItem(`awayday_games_nph1_${targetSlug}`);
+      window.localStorage.removeItem(`awayday_games_${targetSlug}`);
       window.localStorage.removeItem(`awayday_voted_opt_${targetSlug}`);
       window.localStorage.removeItem(`awayday_rsvp_${targetSlug}`);
       window.localStorage.removeItem(`awayday_meal_mode_${targetSlug}`);
+      window.localStorage.removeItem(`awayday_manager_${targetSlug}`);
+      window.localStorage.removeItem(`awayday_is_admin_${targetSlug}`);
+      window.localStorage.removeItem(`awayday_read_notifications_${targetSlug}`);
       const rawArchived = window.localStorage.getItem("awayday_archived_slugs");
       if (rawArchived) {
         const archivedMap = JSON.parse(rawArchived) || {};
         if (archivedMap && typeof archivedMap === "object" && targetSlug in archivedMap) {
           delete archivedMap[targetSlug];
           window.localStorage.setItem("awayday_archived_slugs", JSON.stringify(archivedMap));
+        }
+      }
+      const rawArchivedMeta = window.localStorage.getItem("awayday_archived_meta");
+      if (rawArchivedMeta) {
+        const metaMap = JSON.parse(rawArchivedMeta) || {};
+        if (metaMap && typeof metaMap === "object" && targetSlug in metaMap) {
+          delete metaMap[targetSlug];
+          window.localStorage.setItem("awayday_archived_meta", JSON.stringify(metaMap));
         }
       }
       const rawSaved = window.localStorage.getItem("awayday_saved_sheets");
@@ -2300,6 +2320,8 @@ function RunSheetContent({
     } catch {
       // Ignore storage errors
     }
+
+    setRecentCloudSheets((prev) => prev.filter((r) => r.slug !== targetSlug));
 
     try {
       await fetch(`/api/tournaments/${encodeURIComponent(targetSlug)}`, { method: "DELETE" });
@@ -2318,9 +2340,9 @@ function RunSheetContent({
     if (targetSlug === slug) {
       const nextActive = remainingTournaments.find((t) => !t.is_archived) || remainingTournaments[0];
       if (nextActive) {
-        window.location.href = `/t/${nextActive.slug}?admin=true&openTools=true`;
+        window.location.href = `/t/${nextActive.slug}/manage?openTools=true`;
       } else {
-        window.location.href = "/claim?ref=ottawa-elite";
+        window.location.href = "/";
       }
       return;
     }
@@ -5412,31 +5434,71 @@ function RunSheetContent({
                                   </span>
                                 </div>
                               </button>
-                              <div className="flex items-center shrink-0">
-                                {isCurrent ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRemoveVaultTournamentFromDevice(t);
-                                    }}
-                                    className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#0B192C] text-[10px] font-bold px-2 py-1 transition-colors cursor-pointer"
-                                  >
-                                    Archive Tournament
-                                  </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {pendingDeleteSlug === t.slug ? (
+                                  <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                                    <span className="text-[10px] font-bold text-rose-700">Delete permanently?</span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteVaultTournament(t, true);
+                                      }}
+                                      className="rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold px-1.5 py-0.5 cursor-pointer"
+                                    >
+                                      Yes
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setPendingDeleteSlug(null);
+                                      }}
+                                      className="rounded bg-white border border-slate-200 text-slate-600 text-[10px] font-bold px-1.5 py-0.5 cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRemoveVaultTournamentFromDevice(t);
-                                    }}
-                                    aria-label={`Archive ${t.name}`}
-                                    title={`Archive ${t.name}`}
-                                    className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                  >
-                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                                  </button>
+                                  <>
+                                    {isCurrent ? (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRemoveVaultTournamentFromDevice(t);
+                                        }}
+                                        className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#0B192C] text-[10px] font-bold px-2 py-1 transition-colors cursor-pointer"
+                                      >
+                                        Archive Tournament
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRemoveVaultTournamentFromDevice(t);
+                                        }}
+                                        aria-label={`Archive ${t.name}`}
+                                        title={`Archive ${t.name}`}
+                                        className="p-2 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setPendingDeleteSlug(t.slug);
+                                      }}
+                                      aria-label={`Delete ${t.name}`}
+                                      title={`Permanently delete ${t.name}`}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-rose-200/70 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </div>
@@ -5501,6 +5563,25 @@ function RunSheetContent({
                       >
                         <span>Exit Manager View (Preview Parent View)</span>
                       </button>
+                      {!isDemoSlug && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDeleteVaultTournament({
+                              slug,
+                              name: tournament.name || slug,
+                              city: tournament.city || "",
+                              dates: tournament.dates || "",
+                              is_archived: false,
+                              created_at: new Date().toISOString(),
+                            })
+                          }
+                          className="w-full min-h-[36px] mt-1.5 rounded-xl bg-rose-50/70 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold px-3 py-1.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete Run-Sheet</span>
+                        </button>
+                      )}
                       {(() => {
                         const savedSlugSet = new Set(unifiedActiveTournaments.map((s) => s.slug));
                         const mergedBySlug = new Map<
@@ -9349,31 +9430,71 @@ function RunSheetContent({
                             </span>
                           </div>
                         </a>
-                        <div className="flex items-center shrink-0">
-                          {isCurrent ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveVaultTournamentFromDevice(t);
-                              }}
-                              className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#0B192C] text-[10px] font-bold px-2 py-1 transition-colors cursor-pointer"
-                            >
-                              Archive Tournament
-                            </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {pendingDeleteSlug === t.slug ? (
+                            <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                              <span className="text-[10px] font-bold text-rose-700">Delete?</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteVaultTournament(t, true);
+                                }}
+                                className="rounded bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 cursor-pointer"
+                              >
+                                Yes
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPendingDeleteSlug(null);
+                                }}
+                                className="rounded bg-white border border-slate-200 text-slate-600 text-[10px] font-bold px-1.5 py-0.5 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveVaultTournamentFromDevice(t);
-                              }}
-                              aria-label={`Archive ${t.name}`}
-                              title={`Archive ${t.name}`}
-                              className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
+                            <>
+                              {isCurrent ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveVaultTournamentFromDevice(t);
+                                  }}
+                                  className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#0B192C] text-[10px] font-bold px-2 py-1 transition-colors cursor-pointer"
+                                >
+                                  Archive Tournament
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveVaultTournamentFromDevice(t);
+                                  }}
+                                  aria-label={`Archive ${t.name}`}
+                                  title={`Archive ${t.name}`}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPendingDeleteSlug(t.slug);
+                                }}
+                                aria-label={`Delete ${t.name}`}
+                                title={`Permanently delete ${t.name}`}
+                                className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-rose-200/70 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>

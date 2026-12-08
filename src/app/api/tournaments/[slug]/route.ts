@@ -671,17 +671,40 @@ export async function DELETE(
           .eq("share_slug", slug)
           .maybeSingle();
 
-        // Look up any associated tournaments row by slug or id
+        // Look up any associated tournaments row by slug or share_slug
         const { data: tourneyBySlug } = await adminSupabase
           .from("tournaments")
           .select("id")
           .eq("slug", slug)
           .maybeSingle();
 
-        // Remove any game / hotel / trip records linked to this slug or trip id
+        const { data: tourneyByShareSlug } = await adminSupabase
+          .from("tournaments")
+          .select("id")
+          .eq("share_slug", slug)
+          .maybeSingle();
+
+        const tourneyIds = Array.from(
+          new Set(
+            [tripRow?.tournament_id, tourneyBySlug?.id, tourneyByShareSlug?.id].filter(Boolean)
+          )
+        );
+
+        // Remove any game / hotel / trip / alert / poll records linked to this slug or trip/tournament id
         if (tripRow?.id) {
           await adminSupabase.from("games").delete().eq("trip_id", tripRow.id);
           await adminSupabase.from("hotels").delete().eq("trip_id", tripRow.id);
+        }
+
+        for (const tid of tourneyIds) {
+          await adminSupabase.from("venue_alerts").delete().eq("tournament_id", tid);
+          await adminSupabase.from("games").delete().eq("tournament_id", tid);
+          await adminSupabase.from("team_trips").delete().eq("tournament_id", tid);
+          try {
+            await adminSupabase.from("dinner_polls").delete().eq("tournament_id", tid);
+          } catch {
+            // Optional table
+          }
         }
 
         await adminSupabase.from("games").delete().eq("share_slug", slug);
@@ -694,30 +717,8 @@ export async function DELETE(
           await adminSupabase.from("tournaments").delete().eq("id", slug);
         }
 
-        if (tripRow?.tournament_id) {
-          await adminSupabase
-            .from("venue_alerts")
-            .delete()
-            .eq("tournament_id", tripRow.tournament_id);
-          await adminSupabase
-            .from("tournaments")
-            .delete()
-            .eq("id", tripRow.tournament_id);
-        }
-
-        if (tourneyBySlug?.id) {
-          await adminSupabase
-            .from("venue_alerts")
-            .delete()
-            .eq("tournament_id", tourneyBySlug.id);
-          await adminSupabase
-            .from("team_trips")
-            .delete()
-            .eq("tournament_id", tourneyBySlug.id);
-          await adminSupabase
-            .from("tournaments")
-            .delete()
-            .eq("id", tourneyBySlug.id);
+        for (const tid of tourneyIds) {
+          await adminSupabase.from("tournaments").delete().eq("id", tid);
         }
       } catch (dbErr) {
         console.warn("Supabase delete warning (non-fatal):", dbErr);
