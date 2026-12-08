@@ -295,6 +295,17 @@ function combinePlaceholderOpponents(oppA?: string, oppB?: string): string {
   ) {
     return `${prefixA[1].trim()}: ${prefixA[2].trim()} or ${prefixB[2].trim()}`;
   }
+
+  const parenA = a.match(/^([A-Za-z0-9\s\-]{3,30}?)\s*\((.+)\)$/);
+  const parenB = b.match(/^([A-Za-z0-9\s\-]{3,30}?)\s*\((.+)\)$/);
+  if (
+    parenA &&
+    parenB &&
+    parenA[1].trim().toLowerCase() === parenB[1].trim().toLowerCase()
+  ) {
+    return `${parenA[1].trim()}: ${parenA[2].trim()} or ${parenB[2].trim()}`;
+  }
+
   return `${a} or ${b}`;
 }
 

@@ -6558,10 +6558,25 @@ function RunSheetContent({
 
                   {/* Varsity Matchup Block with HOME / AWAY Sub-Labels */}
                   {(() => {
-                    const rawMatchup = game.matchup || "";
-                    const splitMatch = rawMatchup.match(/^(.*?)\s+(vs\.?|at)\s+(.*)$/i);
+                    const rawMatchup = (game.matchup || "").trim();
+                    const rawOpp = (game.opponent || "").trim();
+                    const isBracketPlaceholderText =
+                      isPlaceholderGame ||
+                      /seeding\s*tbd|tip-?off\s*pending/i.test(game.telemetryFlag || "") ||
+                      /^(?:semi[- ]?final|quarter[- ]?final|finals?|consolation|bracket|pool\s*placement|3rd\s*place|championship)\b/i.test(
+                        rawOpp || rawMatchup
+                      ) ||
+                      /\b(?:pool\s+[a-z]|winner\s+of)\b/i.test(rawOpp || rawMatchup);
+                    const splitMatch = !isBracketPlaceholderText
+                      ? rawMatchup.match(/^(.*?)\s+(vs\.?|at)\s+(.*)$/i)
+                      : null;
                     const ourTeamName = (splitMatch?.[1]?.trim() || tournament.teamName || "Our Squad").trim();
-                    const oppTeamName = (splitMatch?.[3]?.trim() || game.opponent || "Opponent").trim();
+                    const oppTeamName = (
+                      splitMatch?.[3]?.trim() ||
+                      rawOpp ||
+                      rawMatchup ||
+                      "Opponent TBD"
+                    ).trim();
                     const ourRoleLabel = isAwayCard ? "AWAY" : "HOME";
                     const oppRoleLabel = isAwayCard ? "HOME" : "AWAY";
                     return (
