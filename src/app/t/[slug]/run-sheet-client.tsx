@@ -3121,7 +3121,7 @@ function RunSheetContent({
           ...g,
           gameNumber: idx + 1,
           opponent: cleanOpp,
-          matchup: `${tournament.teamName || "Our Squad"} ${isAway ? "at" : "vs"} ${cleanOpp}`,
+          matchup: `${tournament.teamName || "Our Team"} ${isAway ? "at" : "vs"} ${cleanOpp}`,
           jerseyColor: resolvedJersey,
           isPlaceholder: false,
           telemetryFlag: undefined,
@@ -5047,41 +5047,11 @@ function RunSheetContent({
       <main className="max-w-md mx-auto w-full px-3 sm:px-4 pb-32 pt-1">
         {activeTab === "schedule" && (
           <div key="schedule" className="animate-in fade-in-50 duration-200 ease-out">
-        {/* Dual Prominent Share Buttons */}
-        <div className="space-y-1.5 pt-1 mb-3">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handlePassToMyTeam}
-              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Pass to my team</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleShareWithAnotherSquad}
-              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Share with a Squad</span>
-            </button>
-          </div>
-          {quickShareToast && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
-            >
-              ✓ {quickShareToast}
-            </div>
-          )}
-        </div>
-        {unifiedActiveTournaments.length >= 1 && (
-          <section aria-label="My Squads" className="mb-3">
+        {unifiedActiveTournaments.length > 1 && (
+          <section aria-label="My Teams" className="mb-3">
             <div className="flex items-center justify-between px-1 mb-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-[#5C6B7B]">
-                My Squads
+                My Teams
               </span>
               <span className="text-[10px] font-bold text-[#5C6B7B]">
                 {unifiedActiveTournaments.length} Teams
@@ -6359,16 +6329,58 @@ function RunSheetContent({
           );
         })()}
 
+        {/* Compact Share the Weekend Strip (Directly Below Hero) */}
+        <section aria-label="Share the Weekend" className="bg-white rounded-[22px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.06)] px-3.5 py-3 mb-3 space-y-2">
+          <div className="flex items-baseline justify-between gap-2 px-0.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#0F2942]">
+              Share the Weekend
+            </span>
+            <span className="text-[11px] font-medium text-[#5C6B7B] truncate">
+              Bring your team and families into AwayDay.
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleShareToSquad}
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pass to my team</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWithAnotherSquad}
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Share with a Squad</span>
+            </button>
+          </div>
+          {quickShareToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {quickShareToast}
+            </div>
+          )}
+        </section>
+
         {/* Weekend Run-Sheet */}
         <section id="section-games" className="space-y-3 pt-1">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-1.5">
-              <span className="p-1 rounded-md bg-white border border-[#DCE1E7] text-[#0F2942] shadow-2xs">
+          <div className="flex items-center justify-between px-1 gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="p-1 rounded-md bg-white border border-[#DCE1E7] text-[#0F2942] shadow-2xs shrink-0">
                 <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
               </span>
-              <h3 className="text-xs font-extrabold tracking-tight uppercase text-[#0F2942]">Weekend Run-Sheet</h3>
+              <div className="min-w-0">
+                <h3 className="text-xs font-extrabold tracking-tight uppercase text-[#0F2942] leading-tight">Weekend Run-Sheet</h3>
+                <p className="text-[11px] font-medium text-[#5C6B7B] leading-tight">All games, venues and travel details below</p>
+              </div>
             </div>
-            <span className="text-[#5C6B7B] text-xs font-semibold tracking-tight tabular-nums">{games.length} Games Scheduled</span>
+            <span className="text-[#5C6B7B] text-xs font-semibold tracking-tight tabular-nums shrink-0">{games.length} Games Scheduled</span>
           </div>
 
           {games.map((game, index) => {
@@ -6580,7 +6592,7 @@ function RunSheetContent({
                     const splitMatch = !isBracketPlaceholderText
                       ? rawMatchup.match(/^(.*?)\s+(vs\.?|at)\s+(.*)$/i)
                       : null;
-                    const ourTeamName = (splitMatch?.[1]?.trim() || tournament.teamName || "Our Squad").trim();
+                    const ourTeamName = (splitMatch?.[1]?.trim() || tournament.teamName || "Our Team").trim();
                     const oppTeamName = (
                       splitMatch?.[3]?.trim() ||
                       rawOpp ||
@@ -9808,13 +9820,13 @@ function RunSheetContent({
                   Multi-Team Switcher
                 </span>
                 <h2 id="my-squads-modal-title" className="text-lg font-black text-[#0F1E36] leading-tight">
-                  My Squads
+                  My Teams
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSquadModal(false)}
-                aria-label="Close My Squads"
+                aria-label="Close My Teams"
                 className="p-1.5 rounded-full bg-[#F1F3F5] hover:bg-[#E2E8F0] text-[#0B192C] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
