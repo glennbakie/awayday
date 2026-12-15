@@ -124,6 +124,17 @@ interface SavedSquadSheet {
   lastVisitedMs: number;
 }
 
+interface VisitedTournamentRecord {
+  slug: string;
+  teamName: string;
+  tournamentName: string;
+  city: string;
+  dates?: string;
+  startDate: string | null;
+  endDate: string | null;
+  updatedAt: number;
+}
+
 interface MealOption {
   id: string;
   name: string;
@@ -459,6 +470,10 @@ function RunSheetContent({
     Array<{ slug: string; name: string; teamName: string; city: string; dates: string }>
   >([]);
   const [savedSheets, setSavedSheets] = useState<SavedSquadSheet[]>([]);
+  const [visitedTournaments, setVisitedTournaments] = useState<VisitedTournamentRecord[]>([]);
+  const [isSharingCoAdmin, setIsSharingCoAdmin] = useState<boolean>(false);
+  const [coAdminShareToast, setCoAdminShareToast] = useState<string | null>(null);
+  const cachedAdminKeyRef = useRef<string | null>(null);
   const [showSquadModal, setShowSquadModal] = useState<boolean>(false);
   const [addSquadInput, setAddSquadInput] = useState<string>("");
   const [addSquadError, setAddSquadError] = useState<string | null>(null);
@@ -589,6 +604,66 @@ function RunSheetContent({
       setIsAdmin(false);
       setIsManagerToolsOpen(false);
     }
+
+    // Co-Admin Invite Link Verification (?admin=<adminKey>)
+    if (
+      typeof window !== "undefined" &&
+      urlAdmin &&
+      urlAdmin !== "true" &&
+      urlAdmin !== "1" &&
+      urlAdmin.trim().length >= 12
+    ) {
+      let cancelled = false;
+      const candidateKey = urlAdmin.trim();
+      fetch(
+        `/api/tournaments/${encodeURIComponent(slug)}/admin-key?verify=${encodeURIComponent(candidateKey)}`,
+        { cache: "no-store" }
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          // Always strip ?admin=... from the URL so managers don't accidentally forward the admin link
+          try {
+            const cleanedUrl = new URL(window.location.href);
+            cleanedUrl.searchParams.delete("admin");
+            window.history.replaceState(
+              null,
+              "",
+              cleanedUrl.pathname + cleanedUrl.search + cleanedUrl.hash
+            );
+          } catch {
+            // Ignore history errors
+          }
+
+          if (data?.valid === true) {
+            setIsDeviceManager(true);
+            setIsAdmin(true);
+            try {
+              window.localStorage.removeItem("awayday_manager_preview");
+              window.localStorage.setItem(`awayday_is_admin_${slug}`, "true");
+              window.localStorage.setItem(`awayday_manager_${slug}`, "1");
+              window.localStorage.setItem("awayday_manager_device", "1");
+              const rawAdminSlugs = window.localStorage.getItem("awayday_admin_slugs");
+              const parsedAdminSlugs = rawAdminSlugs ? JSON.parse(rawAdminSlugs) : [];
+              const nextAdminSlugs = Array.isArray(parsedAdminSlugs)
+                ? Array.from(new Set([...parsedAdminSlugs, slug]))
+                : [slug];
+              window.localStorage.setItem("awayday_admin_slugs", JSON.stringify(nextAdminSlugs));
+            } catch {
+              // Ignore storage errors
+            }
+            setManagerUnlockToast("Manager access unlocked!");
+            window.setTimeout(() => setManagerUnlockToast(null), 4000);
+          }
+        })
+        .catch(() => {
+          // Ignore verification network errors
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
   }, [slug, searchParams, initialAdmin]);
 
   const handleToggleManagerPreview = () => {
@@ -697,7 +772,7 @@ function RunSheetContent({
     setShowInstallGuideModal(true);
   };
 
-  // Load saved squads from localStorage on mount
+  // Load saved squads & visited tournaments from localStorage on mount
   useEffect(() => {
     try {
       const raw = localStorage.getItem("awayday_saved_sheets");
@@ -707,6 +782,17 @@ function RunSheetContent({
           setSavedSheets(
             parsed.filter(
               (s: any) => s && typeof s.slug === "string" && s.slug.trim() && s.slug !== "test-team"
+            )
+          );
+        }
+      }
+      const rawVisited = localStorage.getItem("awayday_visited_tournaments_v1");
+      if (rawVisited) {
+        const parsedVisited = JSON.parse(rawVisited);
+        if (Array.isArray(parsedVisited)) {
+          setVisitedTournaments(
+            parsedVisited.filter(
+              (v: any) => v && typeof v.slug === "string" && v.slug.trim() && v.slug !== "test-team"
             )
           );
         }
@@ -2443,9 +2529,44 @@ function RunSheetContent({
   const activeVaultTournaments = visibleVaultTournaments.filter((t) => !t.is_archived);
   const archivedVaultTournaments = visibleVaultTournaments.filter((t) => t.is_archived);
 
-  // Single unified active squad/tournament array shared by top MY SQUADS bar and Manager Tools ACTIVE TOURNAMENTS
+  const isTripEndedOver7DaysAgo = (endDate?: string | null, datesLabel?: string): boolean => {
+    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    if (endDate) {
+      const parsed = Date.parse(`${endDate}T23:59:59`);
+      if (!Number.isNaN(parsed)) {
+        return now - parsed > SEVEN_DAYS_MS;
+      }
+    }
+    if (datesLabel) {
+      const yearMatch = datesLabel.match(/\b(20\d{2})\b/);
+      const fallbackYear = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+      const monthMatches = Array.from(
+        datesLabel.matchAll(
+          /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:\s*[-–]\s*(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+)?(\d{1,2}))?/gi
+        )
+      );
+      const lastMatch = monthMatches[monthMatches.length - 1];
+      if (lastMatch) {
+        const monthMap: Record<string, number> = {
+          jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+          jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+        };
+        const monthIdx = monthMap[lastMatch[1].slice(0, 3).toLowerCase()];
+        const endDay = parseInt(lastMatch[3] || lastMatch[2], 10);
+        if (monthIdx !== undefined && !Number.isNaN(endDay)) {
+          const endMs = new Date(fallbackYear, monthIdx, endDay, 23, 59, 59, 999).getTime();
+          return now - endMs > SEVEN_DAYS_MS;
+        }
+      }
+    }
+    return false;
+  };
+
+  // Single unified active squad/tournament array shared by top MY TEAMS bar and Manager Tools ACTIVE TOURNAMENTS
   const unifiedActiveTournaments = (() => {
     const savedBySlug = new Map(savedSheets.map((s) => [s.slug, s]));
+    const visitedBySlug = new Map(visitedTournaments.map((v) => [v.slug, v]));
     const archivedSlugsSet = new Set<string>();
     if (typeof window !== "undefined") {
       try {
@@ -2461,22 +2582,46 @@ function RunSheetContent({
       }
     }
 
-    const candidates: Array<VaultTournament & { teamName: string }> = [];
+    const candidates: Array<
+      VaultTournament & { teamName: string; endDate?: string | null }
+    > = [];
     for (const v of activeVaultTournaments) {
       if (!v?.slug || v.slug === "test-team" || deletedSlugsOnRender.has(v.slug) || archivedSlugsSet.has(v.slug)) {
         continue;
       }
       // In read-only parent view, only show sheets the parent actually visited/saved (never inject unvisited cloud/demo sheets)
-      if (!isAdmin && !savedBySlug.has(v.slug) && v.slug !== slug) {
+      if (!isAdmin && !savedBySlug.has(v.slug) && !visitedBySlug.has(v.slug) && v.slug !== slug) {
         continue;
       }
       const saved = savedBySlug.get(v.slug);
+      const visited = visitedBySlug.get(v.slug);
       candidates.push({
         ...v,
         teamName:
           (v.slug === slug ? tournament.teamName : undefined) ||
+          visited?.teamName ||
           saved?.teamName ||
           v.name,
+        city: visited?.city || v.city || saved?.location || "Host City",
+        endDate: visited?.endDate || null,
+      });
+    }
+    for (const v of visitedTournaments) {
+      if (!v?.slug || v.slug === "test-team" || deletedSlugsOnRender.has(v.slug) || archivedSlugsSet.has(v.slug)) {
+        continue;
+      }
+      if (candidates.some((c) => c.slug === v.slug)) continue;
+      candidates.push({
+        slug: v.slug,
+        name: v.tournamentName || v.teamName || "Tournament Run-Sheet",
+        teamName: v.teamName || v.tournamentName || "My Team",
+        city: v.city || "Host City",
+        dates: v.dates || "",
+        endDate: v.endDate,
+        is_archived: false,
+        created_at: v.updatedAt
+          ? new Date(v.updatedAt).toISOString()
+          : new Date().toISOString(),
       });
     }
     for (const s of savedSheets) {
@@ -2504,14 +2649,12 @@ function RunSheetContent({
     });
 
     const seenSlugs = new Set<string>();
-    const seenTitleDates = new Set<string>();
     return candidates.filter((item) => {
       if (seenSlugs.has(item.slug)) return false;
       seenSlugs.add(item.slug);
-      const tk = `${(item.name || "").trim().toLowerCase()}||${(item.dates || "").trim().toLowerCase()}`;
-      if ((item.name || "").trim() && (item.dates || "").trim()) {
-        if (seenTitleDates.has(tk)) return false;
-        seenTitleDates.add(tk);
+      // Exclude trips whose endDate is more than 7 days in the past (always keep currently viewed sheet)
+      if (item.slug !== slug && isTripEndedOver7DaysAgo(item.endDate, item.dates)) {
+        return false;
       }
       return true;
     });
@@ -2819,7 +2962,7 @@ function RunSheetContent({
     return currentMs >= gameEndMs;
   };
 
-  // Auto-upsert current valid run-sheet into "awayday_saved_sheets"
+  // Auto-upsert current valid run-sheet into "awayday_saved_sheets" AND "awayday_visited_tournaments_v1"
   useEffect(() => {
     if (!slug || slug === "test-team" || isLoadingSheet || sheetNotFound || !tournament.name) {
       return;
@@ -2841,6 +2984,19 @@ function RunSheetContent({
       }
     }
 
+    // Derive ISO startDate / endDate from games or tournament.dates
+    const refYear = new Date(nowMs).getFullYear();
+    const gameIsoDates = games
+      .map((g) => parseGameCalendarDate(g.dayLabel, refYear))
+      .filter((d): d is { year: number; monthIndex: number; day: number } => Boolean(d))
+      .map(
+        (d) =>
+          `${d.year}-${String(d.monthIndex + 1).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`
+      )
+      .sort();
+    const derivedStartDate = gameIsoDates[0] || null;
+    const derivedEndDate = gameIsoDates[gameIsoDates.length - 1] || derivedStartDate || null;
+
     const entry: SavedSquadSheet = {
       slug,
       teamName: (tournament.teamName || "My Team").trim(),
@@ -2849,6 +3005,17 @@ function RunSheetContent({
       dates: (tournament.dates || "").trim(),
       nextGameTipOffMs,
       lastVisitedMs: Date.now(),
+    };
+
+    const visitedEntry: VisitedTournamentRecord = {
+      slug,
+      teamName: entry.teamName,
+      tournamentName: entry.tournamentName,
+      city: entry.location || "Host City",
+      dates: entry.dates,
+      startDate: derivedStartDate,
+      endDate: derivedEndDate,
+      updatedAt: Date.now(),
     };
 
     try {
@@ -2861,19 +3028,26 @@ function RunSheetContent({
           : []),
       ];
       const seenSlugs = new Set<string>();
-      const seenTitles = new Set<string>();
       const nextList = combined.filter((s) => {
         if (seenSlugs.has(s.slug)) return false;
         seenSlugs.add(s.slug);
-        const tk = `${(s.tournamentName || "").trim().toLowerCase()}||${(s.dates || "").trim().toLowerCase()}`;
-        if ((s.tournamentName || "").trim() && (s.dates || "").trim()) {
-          if (seenTitles.has(tk)) return false;
-          seenTitles.add(tk);
-        }
         return true;
       });
       localStorage.setItem("awayday_saved_sheets", JSON.stringify(nextList));
       setSavedSheets(nextList);
+
+      const rawVisited = localStorage.getItem("awayday_visited_tournaments_v1");
+      const existingVisited: VisitedTournamentRecord[] = rawVisited ? JSON.parse(rawVisited) : [];
+      const nextVisited = [
+        visitedEntry,
+        ...(Array.isArray(existingVisited)
+          ? existingVisited.filter(
+              (v) => v && typeof v.slug === "string" && v.slug !== "test-team" && v.slug !== slug
+            )
+          : []),
+      ];
+      localStorage.setItem("awayday_visited_tournaments_v1", JSON.stringify(nextVisited));
+      setVisitedTournaments(nextVisited);
     } catch {
       // Ignore storage access errors
     }
@@ -5314,6 +5488,63 @@ function RunSheetContent({
     }
   };
 
+  const handleShareCoAdminAccess = async () => {
+    if (typeof window === "undefined" || !slug || isSharingCoAdmin) return;
+    setIsSharingCoAdmin(true);
+    try {
+      let adminKey = cachedAdminKeyRef.current;
+      if (!adminKey) {
+        const res = await fetch(
+          `/api/tournaments/${encodeURIComponent(slug)}/admin-key`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.adminKey) {
+            adminKey = String(data.adminKey);
+            cachedAdminKeyRef.current = adminKey;
+          }
+        }
+      }
+      if (!adminKey) {
+        setCoAdminShareToast("Could not generate Co-Admin link — try again.");
+        window.setTimeout(() => setCoAdminShareToast(null), 3500);
+        return;
+      }
+
+      const inviteUrl = `${window.location.origin}/t/${encodeURIComponent(slug)}?admin=${encodeURIComponent(adminKey)}`;
+      const teamLabel = (tournament.teamName || "Our Team").trim();
+      const tourneyLabel = (tournament.name || "AwayDay Run-Sheet").trim();
+      const inviteMessage = `Tap to unlock Manager Tools for ${teamLabel} – ${tourneyLabel}:\n${inviteUrl}`;
+
+      try {
+        if (typeof navigator !== "undefined" && navigator.share) {
+          await navigator.share({
+            title: `Co-Admin Invite • ${teamLabel}`,
+            text: `Tap to unlock Manager Tools for ${teamLabel} – ${tourneyLabel}`,
+            url: inviteUrl,
+          });
+          setCoAdminShareToast("Co-Admin invite shared!");
+          window.setTimeout(() => setCoAdminShareToast(null), 3500);
+          return;
+        }
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+      }
+
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteMessage);
+        setCoAdminShareToast("Co-Admin invite link copied!");
+        window.setTimeout(() => setCoAdminShareToast(null), 3500);
+      }
+    } catch {
+      setCoAdminShareToast("Could not copy Co-Admin link.");
+      window.setTimeout(() => setCoAdminShareToast(null), 3500);
+    } finally {
+      setIsSharingCoAdmin(false);
+    }
+  };
+
   const handleShareToSquad = async () => {
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
@@ -5578,7 +5809,8 @@ function RunSheetContent({
                     type="button"
                     onClick={() => {
                       if (!isActive) {
-                        router.push(`/t/${encodeURIComponent(sheet.slug)}${isAdmin ? "/manage" : ""}`);
+                        const targetIsManaged = hasStoredAdminSlug(sheet.slug);
+                        router.push(`/t/${encodeURIComponent(sheet.slug)}${targetIsManaged ? "/manage" : ""}`);
                       }
                     }}
                     className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold border-[1.5px] transition-all cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
@@ -5751,6 +5983,29 @@ function RunSheetContent({
                     ✓ {broadcastCopyToast}
                   </div>
                 )}
+                <div className="pt-2 mt-1 border-t border-[#E4DEC9] space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={handleShareCoAdminAccess}
+                    disabled={isSharingCoAdmin}
+                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-[#EFECE6] border-[1.5px] border-[#CFC7B8] text-[#0F1E36] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <Shield className="w-3.5 h-3.5 text-[#0F1E36]" aria-hidden="true" />
+                    <span>{isSharingCoAdmin ? "Preparing Invite…" : "Share Co-Admin Access"}</span>
+                  </button>
+                  <p className="text-[10px] text-[#5A6E7C] text-center">
+                    Unlocks Manager Tools for another coach or team manager (link auto-cleans after opening).
+                  </p>
+                  {coAdminShareToast && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-center"
+                    >
+                      ✓ {coAdminShareToast}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <button
