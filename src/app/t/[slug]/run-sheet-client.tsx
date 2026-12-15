@@ -108,6 +108,8 @@ interface Game {
   telemetryFlag?: string;
   downtimeAfter?: DowntimeWindow;
   isPlaceholder?: boolean;
+  isTbd?: boolean;
+  round?: string;
 }
 
 interface SavedSquadSheet {
@@ -460,7 +462,20 @@ function RunSheetContent({
   const [isAddingSquad, setIsAddingSquad] = useState<boolean>(false);
   const passDialogRef = useRef<HTMLDialogElement | null>(null);
   const [syncStatus, setSyncStatus] = useState<"connecting" | "live" | "degraded" | "offline">("connecting");
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine === false : false
+  );
   const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  // Register lightweight Service Worker for zero-service gym offline caching
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .catch(() => {
+        // Ignore registration errors in restricted/private contexts
+      });
+  }, []);
 
   useEffect(() => {
     if (searchParams.get("openTools") === "true") {
@@ -1230,6 +1245,7 @@ function RunSheetContent({
     if (!slug) return;
 
     const storageCacheKey = `awayday_cache_${slug}`;
+    const storageOfflineSnapshotKey = `awayday_offline_snapshot_${slug}`;
     const storageMealKey = `awayday_meal_mode_${slug}`;
     const storageGamesKey = `awayday_games_sprint1_${slug}`;
     const storagePollOptionsKey = `awayday_poll_options_v2_${slug}`;
@@ -1237,12 +1253,20 @@ function RunSheetContent({
     const storageRsvpKey = `awayday_rsvp_${slug}`;
 
     let loadedFromCache = false;
-    // Load offline dead-zone cache (`awayday_cache_${slug}`) & broadcast state immediately
+    // Load offline dead-zone cache (`awayday_offline_snapshot_${slug}` / `awayday_cache_${slug}`) immediately
     try {
-      const rawOfflineCache = window.localStorage.getItem(storageCacheKey);
-      if (rawOfflineCache) {
-        const parsedCache = JSON.parse(rawOfflineCache);
-        if (parsedCache && typeof parsedCache === "object") {
+      const rawSnapshot = window.localStorage.getItem(storageOfflineSnapshotKey);
+      const rawLegacyCache = window.localStorage.getItem(storageCacheKey);
+      const parsedSnapshot = rawSnapshot ? JSON.parse(rawSnapshot) : null;
+      const parsedLegacy = rawLegacyCache ? JSON.parse(rawLegacyCache) : null;
+      const parsedCache =
+        parsedSnapshot && parsedLegacy
+          ? (parsedSnapshot.updatedAt || 0) >= (parsedLegacy.updatedAt || 0)
+            ? parsedSnapshot
+            : parsedLegacy
+          : parsedSnapshot || parsedLegacy;
+      if (parsedCache && typeof parsedCache === "object") {
+        {
           loadedFromCache = true;
           if (parsedCache.tournament && typeof parsedCache.tournament === "object") {
             const ct = parsedCache.tournament;
@@ -1516,6 +1540,25 @@ function RunSheetContent({
             } else if (hasRealApiGames) {
               setTournament((prev) => ({ ...prev, schedulePending: false }));
             }
+            try {
+              const existingSnapRaw = window.localStorage.getItem(storageOfflineSnapshotKey);
+              const existingSnap = existingSnapRaw ? JSON.parse(existingSnapRaw) : {};
+              window.localStorage.setItem(
+                storageOfflineSnapshotKey,
+                JSON.stringify({
+                  ...(existingSnap && typeof existingSnap === "object" ? existingSnap : {}),
+                  tournament: apiData.tournament || existingSnap?.tournament,
+                  games:
+                    apiGames.length > 0 && !isStaleRelativeToLocalMutation
+                      ? sortGamesChronologically(apiGames)
+                      : existingSnap?.games,
+                  apiPayload: apiData,
+                  updatedAt: Date.now(),
+                })
+              );
+            } catch {
+              // Ignore storage quota errors
+            }
           }
         } else if (apiRes && apiRes.status === 404 && !isDemoSlug) {
           if (loadedFromCache) {
@@ -1657,13 +1700,20 @@ function RunSheetContent({
     realtimeChannelRef.current = channel;
 
     const handleOnline = () => {
+      setIsOffline(false);
       setSyncStatus((prev) => (prev === "offline" ? "live" : prev));
     };
     const handleOffline = () => {
+      setIsOffline(true);
       setSyncStatus("offline");
     };
     if (typeof window !== "undefined") {
-      if (navigator.onLine === false) setSyncStatus("offline");
+      if (navigator.onLine === false) {
+        setIsOffline(true);
+        setSyncStatus("offline");
+      } else {
+        setIsOffline(false);
+      }
       window.ononline = handleOnline;
       window.onoffline = handleOffline;
       window.addEventListener("online", handleOnline);
@@ -2461,7 +2511,9 @@ function RunSheetContent({
         manualMealMode,
         updatedAt: Date.now(),
       };
-      window.localStorage.setItem(`awayday_cache_${slug}`, JSON.stringify(payload));
+      const serializedPayload = JSON.stringify(payload);
+      window.localStorage.setItem(`awayday_cache_${slug}`, serializedPayload);
+      window.localStorage.setItem(`awayday_offline_snapshot_${slug}`, serializedPayload);
     } catch {
       // Ignore storage quota / access errors
     }
@@ -2487,16 +2539,18 @@ function RunSheetContent({
     lastLocalGamesMutationAtRef.current = Date.now();
     try {
       const cacheKey = `awayday_cache_${slug}`;
-      const rawCache = window.localStorage.getItem(cacheKey);
+      const snapshotKey = `awayday_offline_snapshot_${slug}`;
+      const rawCache =
+        window.localStorage.getItem(snapshotKey) || window.localStorage.getItem(cacheKey);
       const parsedCache = rawCache ? JSON.parse(rawCache) : {};
-      window.localStorage.setItem(
-        cacheKey,
-        JSON.stringify({
-          ...(parsedCache && typeof parsedCache === "object" ? parsedCache : {}),
-          tournament,
-          games: updatedGames,
-        })
-      );
+      const nextSerialized = JSON.stringify({
+        ...(parsedCache && typeof parsedCache === "object" ? parsedCache : {}),
+        tournament,
+        games: updatedGames,
+        updatedAt: Date.now(),
+      });
+      window.localStorage.setItem(cacheKey, nextSerialized);
+      window.localStorage.setItem(snapshotKey, nextSerialized);
     } catch {
       // Ignore local cache write errors
     }
@@ -3086,6 +3140,45 @@ function RunSheetContent({
     await persistGamesToSupabase(updatedGames);
   };
 
+  const isGameTbdPlaceholder = (g: Game): boolean => {
+    const opp = (g.opponent || "").trim();
+    const round = (g.round || "").trim();
+    const matchup = (g.matchup || "").trim();
+    const hasExplicitTbdFlag = g.isPlaceholder === true || g.isTbd === true;
+    const looksLikeRealConfirmedOpponent =
+      opp.length > 0 &&
+      !/\b(tbd|pending|unknown|opponent|pool\s*placement|crossover|semi[- ]?final|quarter[- ]?final|finals?|championship|consolation|playoff|bracket|winner|loser|seed|place\s*game|1st|2nd|3rd|4th)\b/i.test(
+        opp
+      ) &&
+      !/\btbd\b/i.test(round);
+
+    // NEVER classify a confirmed game (real opponent, not TBD) as a TBD placeholder
+    if (looksLikeRealConfirmedOpponent) {
+      return false;
+    }
+
+    if (hasExplicitTbdFlag) {
+      return true;
+    }
+
+    return (
+      /\btbd\b/i.test(opp) ||
+      /\btbd\b/i.test(round) ||
+      /\btbd\b/i.test(matchup) ||
+      /^(?:semi[- ]?final|quarter[- ]?final|finals?|consolation|bracket|pool\s*placement|3rd\s*place|championship|crossover|winner\s+of|loser\s+of|seed)/i.test(
+        opp
+      )
+    );
+  };
+
+  const getBracketStageRank = (g: Game): number | null => {
+    const text = `${g.round || ""} ${g.opponent || ""} ${g.matchup || ""} ${g.telemetryFlag || ""}`;
+    if (/\bquarter[- ]?final/i.test(text)) return 1;
+    if (/\b(semi[- ]?final|consolation|crossover)\b/i.test(text)) return 2;
+    if (/\b(championship|gold|3rd\s*place|bronze|finals?)\b/i.test(text)) return 3;
+    return null;
+  };
+
   const handleConfirmPlaceholderSlot = async (targetGame: Game) => {
     if (typeof window === "undefined") return;
     const oppInput = window.prompt("Confirm opponent team name for this slot:", "");
@@ -3101,17 +3194,31 @@ function RunSheetContent({
       ? "Dark / Black (Away)"
       : "White (Home)";
     const targetDateKey = normalizeDateKey((targetGame as any).dateStr, targetGame.dayLabel);
+    const targetStageRank = getBracketStageRank(targetGame);
 
     const nextGames = games
       .filter((g) => {
         if (g.id === targetGame.id) return true;
+        // NEVER delete any confirmed game
+        if (!isGameTbdPlaceholder(g)) return true;
+
         const dk = normalizeDateKey((g as any).dateStr, g.dayLabel);
-        const isOtherPlaceholder =
-          Boolean(g.isPlaceholder) || /seeding\s*tbd|tip-?off\s*pending/i.test(g.telemetryFlag || "");
-        if (targetDateKey && dk === targetDateKey && isOtherPlaceholder) {
-          return false;
+        if (!targetDateKey || dk !== targetDateKey) {
+          return true;
         }
-        return true;
+
+        // Keep later sequential bracket rounds (e.g. confirming a Semi-Final keeps a Final TBD)
+        const otherStageRank = getBracketStageRank(g);
+        if (
+          targetStageRank !== null &&
+          otherStageRank !== null &&
+          otherStageRank !== targetStageRank
+        ) {
+          return true;
+        }
+
+        // Remove unselected alternative TBD placeholder in the same day/bracket stage
+        return false;
       })
       .map((g, idx) => {
         if (g.id !== targetGame.id) {
@@ -3124,9 +3231,32 @@ function RunSheetContent({
           matchup: `${tournament.teamName || "Our Team"} ${isAway ? "at" : "vs"} ${cleanOpp}`,
           jerseyColor: resolvedJersey,
           isPlaceholder: false,
+          isTbd: false,
           telemetryFlag: undefined,
         };
       });
+
+    setGames(nextGames);
+    try {
+      const serialized = JSON.stringify(nextGames);
+      window.localStorage.setItem(`awayday_games_${slug}`, serialized);
+      window.localStorage.setItem(`awayday_games_sprint1_${slug}`, serialized);
+    } catch {
+      // Ignore storage errors
+    }
+    await broadcastGamesSync(nextGames);
+    await persistGamesToSupabase(nextGames);
+  };
+
+  const handleRemovePlaceholderGame = async (targetGame: Game) => {
+    if (typeof window === "undefined") return;
+    if (!isGameTbdPlaceholder(targetGame)) return;
+    const label = (targetGame.opponent || targetGame.matchup || "TBD slot").trim();
+    if (!window.confirm(`Remove "${label}" from the schedule?`)) return;
+
+    const nextGames = games
+      .filter((g) => g.id !== targetGame.id)
+      .map((g, idx) => ({ ...g, gameNumber: idx + 1 }));
 
     setGames(nextGames);
     try {
@@ -4947,11 +5077,25 @@ function RunSheetContent({
               <div
                 role="status"
                 aria-live="polite"
-                className="flex items-center gap-1.5 px-1.5 py-0.5 select-none pointer-events-none"
+                className={`flex items-center gap-1.5 select-none pointer-events-none ${
+                  isOffline
+                    ? "px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80"
+                    : "px-1.5 py-0.5"
+                }`}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${syncPillMeta.dotClass}`} />
-                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
-                  {syncPillMeta.label}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isOffline ? "bg-[#D59B42]" : syncPillMeta.dotClass
+                  }`}
+                />
+                <span
+                  className={`whitespace-nowrap ${
+                    isOffline
+                      ? "text-[10px] sm:text-[11px] font-bold text-amber-800"
+                      : "text-[11px] font-medium text-slate-500"
+                  }`}
+                >
+                  {isOffline ? "Offline • Showing last saved sheet" : syncPillMeta.label}
                 </span>
               </div>
               <button
@@ -6384,11 +6528,7 @@ function RunSheetContent({
           </div>
 
           {games.map((game, index) => {
-            const isPlaceholderGame =
-              Boolean(game.isPlaceholder) ||
-              Boolean(tournament.schedulePending) ||
-              /tbd|pending/i.test(game.opponent) ||
-              /seeding\s*tbd/i.test(game.telemetryFlag || "");
+            const isPlaceholderGame = isGameTbdPlaceholder(game);
             const resolvedGameCity =
               inferCityFromContext(game.city, {
                 venueName: game.venueName,
@@ -6562,14 +6702,26 @@ function RunSheetContent({
                       </span>
                     )}
                     {isAdmin && isPlaceholderGame && (
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmPlaceholderSlot(game)}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#0F1E36] hover:bg-[#1A365D] text-white text-[11px] font-bold px-2.5 py-1 transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                        <span>Confirm Slot</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmPlaceholderSlot(game)}
+                          className="inline-flex items-center gap-1 rounded-md bg-[#0F1E36] hover:bg-[#1A365D] text-white text-[11px] font-bold px-2.5 py-1 transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                          <span>Confirm Slot</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePlaceholderGame(game)}
+                          aria-label={`Remove ${game.opponent || "TBD"} placeholder`}
+                          title="Remove TBD placeholder"
+                          className="inline-flex items-center gap-1 rounded-md bg-white hover:bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold px-2 py-1 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      </>
                     )}
                     {game.jerseyColor && !isPlaceholderGame && (
                       <span className="inline-flex items-center rounded-md bg-[#EFECE6] text-[#4B5563] text-[11px] font-bold uppercase tracking-wide px-2.5 py-1">
@@ -6849,7 +7001,16 @@ function RunSheetContent({
                   {openTipsGameId === game.id && (
                     <div className="mt-3 space-y-2.5 animate-in fade-in-50 slide-in-from-top-1 duration-200 ease-out">
                       {game.downtimeAfter && (
-                        <div className="bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] rounded-2xl p-4 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab("fuel");
+                            if (typeof window !== "undefined") {
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }
+                          }}
+                          className="w-full text-left bg-[#F7F6F2] hover:bg-[#EFECE4] active:scale-[0.99] border-[1.5px] border-[#DCE1E7] rounded-2xl p-4 space-y-2 transition-all cursor-pointer"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#0B192C]">
                               {game.downtimeAfter.type}
@@ -6859,7 +7020,10 @@ function RunSheetContent({
                             </span>
                           </div>
                           <p className="text-xs font-semibold text-[#1D2935] leading-relaxed">{game.downtimeAfter.note}</p>
-                        </div>
+                          <div className="pt-0.5 text-[11px] font-bold text-[#0F2942]">
+                            See all Fuel options →
+                          </div>
+                        </button>
                       )}
                       {gameAlerts.length === 0 && !game.downtimeAfter ? (
                         <p className="text-[11px] text-slate-500 font-medium italic">No facility tips posted yet for this gym.</p>
@@ -6936,7 +7100,16 @@ function RunSheetContent({
                 )}
               </div>
               {interGameDowntime && (
-                <div className="rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#CFC7B8] px-3.5 py-2.5 shadow-[0_2px_0_0_rgba(15,30,54,0.06)] flex items-start gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("fuel");
+                    if (typeof window !== "undefined") {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
+                  }}
+                  className="w-full text-left rounded-2xl bg-[#F7F6F2] hover:bg-[#EFECE4] active:scale-[0.99] border-[1.5px] border-[#CFC7B8] px-3.5 py-2.5 shadow-[0_2px_0_0_rgba(15,30,54,0.06)] flex items-start gap-2.5 transition-all cursor-pointer"
+                >
                   <span className="mt-0.5 p-1 rounded-lg bg-white border border-[#CFC7B8] text-[#0F2942] shrink-0">
                     {interGameDowntime.isShort ? (
                       <Timer className="w-3.5 h-3.5" aria-hidden="true" />
@@ -6956,8 +7129,11 @@ function RunSheetContent({
                     <p className="text-xs font-semibold text-[#5C6B7B] leading-snug mt-1">
                       {interGameDowntime.note}
                     </p>
+                    <div className="mt-1.5 text-[11px] font-bold text-[#0F2942]">
+                      See all Fuel options →
+                    </div>
                   </div>
-                </div>
+                </button>
               )}
               </React.Fragment>
             );
