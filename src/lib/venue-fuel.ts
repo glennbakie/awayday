@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { CityDiningSpot } from "@/lib/corridor-engine";
+import { inferDiningStyle, type CityDiningSpot } from "@/lib/corridor-engine";
 import { generateContentWithAutoModel } from "@/lib/gemini-model";
 
 export interface DynamicVenueFuelInput {
@@ -248,6 +248,7 @@ Return JSON with:
         .map((s) => ({
           name: s.name.trim(),
           type: (s.type || "Local Spot").trim(),
+          diningStyle: inferDiningStyle(s, isDinner ? "sit-down" : "quick"),
           distance: (s.distance || `5 min drive near ${venueLabel}`).trim(),
           note: (s.note || "Verified nearby team option").trim(),
           address: (s.address || input.city).trim(),

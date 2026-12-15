@@ -54,9 +54,47 @@ export interface TravelCorridorPlan {
   isDynamicRoute: boolean;
 }
 
+export type DiningStyle = "quick" | "sit-down";
+
+export function inferDiningStyle(
+  spot: {
+    diningStyle?: DiningStyle;
+    name?: string;
+    type?: string;
+    note?: string;
+    isDelivery?: boolean;
+  },
+  fallback: DiningStyle = "sit-down"
+): DiningStyle {
+  if (spot.diningStyle === "quick" || spot.diningStyle === "sit-down") {
+    return spot.diningStyle;
+  }
+  if (spot.isDelivery) {
+    return "quick";
+  }
+  const text = `${spot.name || ""} ${spot.type || ""} ${spot.note || ""}`;
+  const isSitDownChainOrVenue =
+    /\b(sit[- ]?down|pub|tavern|roadhouse|steakhouse|bistro|bar\s*&?\s*grill|bar\s+and\s+grill|boston\s*pizza|east\s*side\s*mario|jack\s*astor|montana'?s|scaddabush|kelsey'?s|moxie'?s|milestones|earls|joey|swiss\s*chalet|lone\s*star|chuck'?s|shoeless\s*joe|wild\s*wing|st\.?\s*louis|beertown|brewery|trattoria|osteria|family\s*dining|casual\s*dining|team\s*dinner|large\s*group|banquet|reservation|full[- ]?service)\b/i.test(
+      text
+    );
+  const isQuickSpot =
+    /\b(sub|subs|subway|firehouse|jersey\s*mike|mr\.?\s*sub|burrito|quesada|chipotle|barburrito|mucho\s*burrito|shawarma|osmow|tahini|pita|wrap|wraps|pizza|domino|little\s*caesars|pizzeria|cafe|café|coffee|tim\s*hortons|starbucks|second\s*cup|smoothie|booster\s*juice|bowl|bowls|poke|freshii|panera|grab\s*&?\s*go|fast[- ]?casual|counter|drive[- ]?thru|takeout|take-out|quick|deli|bakery|bagel|sandwich|sandwiches|taco|tacos|five\s*guys|wendy|mcdonald|harvey|a&w|mary\s*brown|popeyes|chick-fil-a|kfc|express)\b/i.test(
+      text
+    );
+
+  if (isSitDownChainOrVenue && !/\b(grab\s*&?\s*go|fast[- ]?casual|drive[- ]?thru|counter)\b/i.test(text)) {
+    return "sit-down";
+  }
+  if (isQuickSpot) {
+    return "quick";
+  }
+  return fallback;
+}
+
 export interface CityDiningSpot {
   name: string;
   type: string;
+  diningStyle?: DiningStyle;
   distance: string;
   note: string;
   address: string;

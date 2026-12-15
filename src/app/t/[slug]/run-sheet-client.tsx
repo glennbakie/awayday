@@ -5,6 +5,7 @@ import { useSearchParams, useParams, useRouter, usePathname } from "next/navigat
 import { supabase } from "@/lib/supabase";
 import {
   CorridorDirection,
+  DiningStyle,
   DynamicTravelRoutePayload,
   buildTravelRouteKey,
   getDynamicOriginPresets,
@@ -12,6 +13,7 @@ import {
   getCityFuelAndFoodRecommendations,
   getGoogleMapsDirectionsUrl,
   getGoogleMapsSearchUrl,
+  inferDiningStyle,
 } from "@/lib/corridor-engine";
 import { generateQrMatrix } from "@/lib/qr-svg";
 import {
@@ -126,6 +128,7 @@ interface MealOption {
   id: string;
   name: string;
   type: string;
+  diningStyle?: DiningStyle;
   totalSeats: number;
   playerCount: number;
   parentCount: number;
@@ -1947,6 +1950,7 @@ function RunSheetContent({
       id: `p${idx + 1}`,
       name: spot.name,
       type: spot.type,
+      diningStyle: inferDiningStyle(spot, "sit-down"),
       totalSeats: spot.seats ?? 0,
       playerCount: spot.players ?? 0,
       parentCount: spot.adults ?? 0,
@@ -4226,6 +4230,7 @@ function RunSheetContent({
   };
 
   const [activeTab, setActiveTab] = useState<"schedule" | "fuel" | "travel" | "hotel">("schedule");
+  const [fuelPaceFilter, setFuelPaceFilter] = useState<"all" | "quick" | "sit-down">("all");
   const [openTipsGameId, setOpenTipsGameId] = useState<string | null>(null);
   const [heroTipsManualState, setHeroTipsManualState] = useState<Record<string, boolean>>({});
 
@@ -7143,8 +7148,152 @@ function RunSheetContent({
           </div>
         )}
 
-        {activeTab === "fuel" && (
+        {activeTab === "fuel" && (() => {
+          const normalizedQuickSpots = quickLunchSpots
+            .map((spot) => ({
+              ...spot,
+              diningStyle: inferDiningStyle(spot, "quick"),
+            }))
+            .filter(
+              (spot) => fuelPaceFilter === "all" || spot.diningStyle === fuelPaceFilter
+            );
+          const normalizedDinnerOptions = options
+            .map((option) => ({
+              ...option,
+              diningStyle: inferDiningStyle(option, "sit-down"),
+            }))
+            .filter(
+              (option) => fuelPaceFilter === "all" || option.diningStyle === fuelPaceFilter
+            );
+          const normalizedCoffeeSpots = coffeeSpots
+            .map((spot) => ({
+              ...spot,
+              diningStyle: inferDiningStyle(spot, "quick"),
+            }))
+            .filter(
+              (spot) => fuelPaceFilter === "all" || spot.diningStyle === fuelPaceFilter
+            );
+
+          const renderPaceBadge = (style: DiningStyle) =>
+            style === "quick" ? (
+              <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[10px] font-bold tracking-wide uppercase px-2 py-0.5">
+                Grab &amp; Go
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200/80 text-[#0F1E36] text-[10px] font-bold tracking-wide uppercase px-2 py-0.5">
+                Sit-Down
+              </span>
+            );
+
+          const showQuickCard =
+            fuelPaceFilter === "quick" ||
+            (fuelPaceFilter === "all" && (isLunch || normalizedQuickSpots.length > 0));
+          const showDinnerCard =
+            fuelPaceFilter === "sit-down" ||
+            (fuelPaceFilter === "all" && !isLunch) ||
+            (fuelPaceFilter === "quick" && normalizedDinnerOptions.length > 0);
+          const showCoffeeCard =
+            fuelPaceFilter !== "sit-down" || normalizedCoffeeSpots.length > 0;
+
+          const quickSectionNode = showQuickCard ? (
+            <div className="bg-white rounded-[26px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.08)] p-4 transition-all duration-300 ease-out animate-in fade-in-50 slide-in-from-bottom-2 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black tracking-tight uppercase text-[#0B192C] flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-[#0B192C]" /> Fast Athlete Fuel Near Venue
+                  </h4>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                    Near {primarySatVenueLabel} — quick wraps, subs, burritos, &amp; light carbs
+                  </p>
+                </div>
+                <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5 shrink-0">
+                  Quick Turnaround
+                </span>
+              </div>
+
+              <div className="space-y-2 pt-0.5">
+                {normalizedQuickSpots.length > 0 ? (
+                  normalizedQuickSpots.map((spot, i) => (
+                    <div key={i} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] hover:border-[#0B192C]/30 text-xs flex items-center justify-between gap-2 transition-colors">
+                      <div className="pr-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-black tracking-tight text-[#0B192C]">{spot.name}</span>
+                          {renderPaceBadge(spot.diningStyle)}
+                          <span className="inline-flex items-center rounded-full bg-white border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2 py-0.5">
+                            {spot.type}
+                          </span>
+                        </div>
+                        <span className="text-xs text-[#1D2935] block mt-1 font-semibold leading-relaxed">
+                          {spot.distance} • <span className="text-slate-600 font-medium">{spot.note}</span>
+                        </span>
+                      </div>
+
+                      <a
+                        href={getGoogleMapsSearchUrl(`${spot.name.split(" (")[0]}, ${spot.address}`)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 bg-[#0B192C] hover:bg-[#1A365D] text-white px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-white" /> Map
+                      </a>
+                    </div>
+                  ))
+                ) : isLoadingDynamicFuel ? (
+                  <div className="space-y-2" aria-label="Loading quick-lunch spots">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] flex items-center justify-between gap-3 animate-pulse">
+                        <div className="space-y-2 flex-1 min-w-0">
+                          <div className="h-3.5 w-44 rounded bg-[#E6E0D6]" />
+                          <div className="h-3 w-64 max-w-full rounded bg-[#EFECE6]" />
+                        </div>
+                        <div className="h-7 w-14 rounded-lg bg-[#E6E0D6] shrink-0" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
+                    No Grab &amp; Go spots loaded yet for {primarySatVenueLabel}.
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null;
+
+          return (
           <div key="fuel" className="space-y-3 animate-in fade-in-50 duration-200 ease-out">
+        {/* Compact 3-Pill Pace Segmented Toggle */}
+        <div
+          role="tablist"
+          aria-label="Filter Fuel options by dining pace"
+          className="bg-[#EFECE6] p-1 rounded-2xl border border-[#CFC7B8] grid grid-cols-3 gap-1"
+        >
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "quick", label: "Quick / Grab & Go" },
+              { id: "sit-down", label: "Sit-Down" },
+            ] as const
+          ).map((pill) => {
+            const isSelected = fuelPaceFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setFuelPaceFilter(pill.id)}
+                className={`rounded-xl px-2 py-2 text-[11px] font-extrabold tracking-tight transition-all cursor-pointer whitespace-nowrap ${
+                  isSelected
+                    ? "bg-[#0F1E36] text-white shadow-xs"
+                    : "text-[#4B5563] hover:text-[#0F1E36]"
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Dual Prominent Share Buttons */}
         <div className="space-y-1.5 pt-1">
           <div className="grid grid-cols-2 gap-2">
@@ -7262,69 +7411,10 @@ function RunSheetContent({
             </div>
           </div>
 
-          {/* LUNCH: GRAB & GO */}
-          {isLunch ? (
-            <div className="bg-white rounded-[26px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.08)] p-4 transition-all duration-300 ease-out animate-in fade-in-50 slide-in-from-bottom-2 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-black tracking-tight uppercase text-[#0B192C] flex items-center gap-1.5">
-                    <Zap className="w-4 h-4 text-[#0B192C]" /> Fast Athlete Fuel Near Venue
-                  </h4>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                    Near {primarySatVenueLabel} — quick wraps, smoothies, &amp; light carbs
-                  </p>
-                </div>
-                <span className="inline-flex items-center rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5 shrink-0">
-                  Quick Turnaround
-                </span>
-              </div>
+          {/* Primary & Filtered Fuel Sections */}
+          {isLunch && quickSectionNode}
 
-              <div className="space-y-2 pt-0.5">
-                {quickLunchSpots.length > 0 ? (
-                  quickLunchSpots.map((spot, i) => (
-                    <div key={i} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] hover:border-[#0B192C]/30 text-xs flex items-center justify-between gap-2 transition-colors">
-                      <div className="pr-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-black tracking-tight text-[#0B192C]">{spot.name}</span>
-                          <span className="inline-flex items-center rounded-full bg-white border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2 py-0.5">
-                            {spot.type}
-                          </span>
-                        </div>
-                        <span className="text-xs text-[#1D2935] block mt-1 font-semibold leading-relaxed">
-                          {spot.distance} • <span className="text-slate-600 font-medium">{spot.note}</span>
-                        </span>
-                      </div>
-
-                      <a 
-                        href={getGoogleMapsSearchUrl(`${spot.name.split(" (")[0]}, ${spot.address}`)} 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="shrink-0 bg-[#0B192C] hover:bg-[#1A365D] text-white px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
-                      >
-                        <Navigation className="w-3.5 h-3.5 text-white" /> Map
-                      </a>
-                    </div>
-                  ))
-                ) : isLoadingDynamicFuel ? (
-                  <div className="space-y-2" aria-label="Loading quick-lunch spots">
-                    {[0, 1, 2, 3].map((idx) => (
-                      <div key={idx} className="p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] flex items-center justify-between gap-3 animate-pulse">
-                        <div className="space-y-2 flex-1 min-w-0">
-                          <div className="h-3.5 w-44 rounded bg-[#E6E0D6]" />
-                          <div className="h-3 w-64 max-w-full rounded bg-[#EFECE6]" />
-                        </div>
-                        <div className="h-7 w-14 rounded-lg bg-[#E6E0D6] shrink-0" />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
-                    No quick-lunch spots loaded yet for {primarySatVenueLabel}.
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
+          {showDinnerCard && (
             /* DINNER: FORMAL CONSENSUS & RESERVATION POLL */
             <div className="bg-white rounded-[26px] border-[1.5px] border-[#CFC7B8] shadow-[0_2px_0_0_rgba(15,30,54,0.08)] p-4 transition-all duration-300 ease-out animate-in fade-in-50 slide-in-from-bottom-2 space-y-3.5">
 
@@ -7587,7 +7677,7 @@ function RunSheetContent({
               )}
 
               <div className="space-y-2.5 pt-0.5">
-                {options.length === 0 ? (
+                {normalizedDinnerOptions.length === 0 ? (
                   isLoadingDynamicFuel ? (
                     <div className="space-y-2.5" aria-label="Loading team dinner spots">
                       {[0, 1, 2, 3].map((idx) => (
@@ -7602,10 +7692,10 @@ function RunSheetContent({
                     </div>
                   ) : (
                     <div className="p-4 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] text-xs text-slate-600 font-semibold">
-                      No team dinner spots loaded yet for {primarySatVenueLabel}.
+                      No {fuelPaceFilter === "sit-down" ? "Sit-Down" : "team dinner"} spots loaded yet for {primarySatVenueLabel}.
                     </div>
                   )
-                ) : options.map(option => {
+                ) : normalizedDinnerOptions.map(option => {
                   const totalVotes = totalPollVotes;
                   const isWinner = totalVotes > 0 && winningOption?.id === option.id;
                   const isUserPick = userVotedOptionId === option.id;
@@ -7624,6 +7714,7 @@ function RunSheetContent({
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
                                 🎉 TEAM RESERVATION LOCKED
                               </span>
+                              {renderPaceBadge(option.diningStyle)}
                               {isUserPick && (
                                 <span className="inline-flex items-center rounded-full bg-[#EFEFEA] text-[#0B192C] border border-[#D1D5DB] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5">
                                   Your Vote
@@ -7744,6 +7835,7 @@ function RunSheetContent({
                           <span className="text-sm font-black tracking-tight block text-[#0B192C]">
                             {option.name}
                           </span>
+                          {renderPaceBadge(option.diningStyle)}
                           {totalVotes > 0 && isWinner && !isPollLocked && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEFEA] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2.5 py-0.5">
                               <Trophy className="w-2.5 h-2.5 text-[#0B192C]" /> Leading
@@ -7797,9 +7889,12 @@ function RunSheetContent({
               </div>
             </div>
           )}
+
+          {!isLunch && quickSectionNode}
         </section>
 
         {/* Sideline Fuel / Coffee Radar */}
+        {showCoffeeCard && (
         <section id="section-coffee" className="bg-white rounded-[26px] p-4 shadow-[0_2px_0_0_rgba(15,30,54,0.08)] border-[1.5px] border-[#CFC7B8] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -7821,12 +7916,13 @@ function RunSheetContent({
           </div>
 
           <div className="space-y-2">
-            {coffeeSpots.length > 0 ? (
-              coffeeSpots.map((spot, i) => (
+            {normalizedCoffeeSpots.length > 0 ? (
+              normalizedCoffeeSpots.map((spot, i) => (
                 <div key={i} className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] hover:border-[#0B192C]/30 text-xs transition-colors">
                   <div className="pr-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-black tracking-tight text-[#0B192C]">{spot.name}</span>
+                      {renderPaceBadge(spot.diningStyle)}
                       <span className="inline-flex items-center rounded-full bg-white border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2 py-0.5">
                         {spot.type}
                       </span>
@@ -7873,9 +7969,27 @@ function RunSheetContent({
             )}
           </div>
         </section>
+        )}
 
         {/* Hwy 401 Corridor Team Food Stops (hidden for short-haul <90m drives) */}
-        {corridorFoodSpots.length > 0 && (
+        {(() => {
+          const filteredCorridorSpots = corridorFoodSpots
+            .map((spot) => ({
+              ...spot,
+              diningStyle: inferDiningStyle(
+                {
+                  name: spot.title,
+                  type: spot.milestoneTag,
+                  note: spot.fuelAndCoffeeOptions,
+                },
+                "quick"
+              ),
+            }))
+            .filter(
+              (spot) => fuelPaceFilter === "all" || spot.diningStyle === fuelPaceFilter
+            );
+          if (filteredCorridorSpots.length === 0) return null;
+          return (
         <section id="section-corridor-food" className="bg-white rounded-[26px] p-4 shadow-[0_2px_0_0_rgba(15,30,54,0.08)] border-[1.5px] border-[#CFC7B8] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -7895,11 +8009,12 @@ function RunSheetContent({
           </div>
 
           <div className="space-y-2">
-            {corridorFoodSpots.map((spot) => (
+            {filteredCorridorSpots.map((spot) => (
               <div key={spot.id} className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#F7F6F2] border-[1.5px] border-[#DCE1E7] hover:border-[#0B192C]/30 text-xs transition-colors">
                 <div className="pr-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-black tracking-tight text-[#0B192C]">{spot.title}</span>
+                    {renderPaceBadge(spot.diningStyle)}
                     <span className="inline-flex items-center rounded-full bg-white border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black tracking-wide uppercase px-2 py-0.5">
                       {spot.milestoneTag}
                     </span>
@@ -7920,10 +8035,12 @@ function RunSheetContent({
             ))}
           </div>
         </section>
-        )}
+          );
+        })()}
 
           </div>
-        )}
+          );
+        })()}
 
         {(activeTab === "travel" || activeTab === "hotel") && (() => {
           const hotelAlerts = alerts.filter(a => a.gameId === "hotel");
