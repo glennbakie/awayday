@@ -468,13 +468,25 @@ function RunSheetContent({
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine === false : false
   );
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [isManualSyncing, setIsManualSyncing] = useState<boolean>(false);
+  const [scheduleUpdateBanner, setScheduleUpdateBanner] = useState<{
+    summary: string;
+    updatedAt: string;
+  } | null>(null);
   const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null);
+  const lastSyncAttemptAtRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
 
   // Register lightweight Service Worker for zero-service gym offline caching
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
+      .then((reg) => {
+        swRegistrationRef.current = reg;
+      })
       .catch(() => {
         // Ignore registration errors in restricted/private contexts
       });
@@ -1543,6 +1555,8 @@ function RunSheetContent({
             } else if (hasRealApiGames) {
               setTournament((prev) => ({ ...prev, schedulePending: false }));
             }
+            setLastSyncedAt(new Date());
+            lastSyncAttemptAtRef.current = Date.now();
             try {
               const existingSnapRaw = window.localStorage.getItem(storageOfflineSnapshotKey);
               const existingSnap = existingSnapRaw ? JSON.parse(existingSnapRaw) : {};
@@ -3182,6 +3196,301 @@ function RunSheetContent({
     if (/\b(championship|gold|3rd\s*place|bronze|finals?)\b/i.test(text)) return 3;
     return null;
   };
+
+  const gamesRef = useRef<Game[]>(games);
+  useEffect(() => {
+    gamesRef.current = games;
+  }, [games]);
+
+  const formatSyncClock = (date: Date): string =>
+    date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  const summarizeScheduleChanges = (prevGames: Game[], nextGames: Game[]): string | null => {
+    if (!Array.isArray(prevGames) || prevGames.length === 0 || !Array.isArray(nextGames)) {
+      return null;
+    }
+
+    const prevById = new Map<string, Game>();
+    prevGames.forEach((g) => prevById.set(g.id, g));
+
+    const changes: string[] = [];
+    const norm = (val?: string) => (val || "").trim().toLowerCase();
+
+    nextGames.forEach((next, idx) => {
+      const prev =
+        prevById.get(next.id) ||
+        prevGames.find(
+          (pg) =>
+            typeof pg.gameNumber === "number" &&
+            typeof next.gameNumber === "number" &&
+            pg.gameNumber === next.gameNumber
+        ) ||
+        prevGames[idx];
+
+      if (!prev) return;
+
+      const gameLabel = `Game ${next.gameNumber || idx + 1}`;
+      const wasTbd = isGameTbdPlaceholder(prev);
+      const isNowTbd = isGameTbdPlaceholder(next);
+
+      if (wasTbd && !isNowTbd) {
+        const opp = (next.opponent || "").trim();
+        changes.push(opp ? `Playoff matchup confirmed: vs ${opp}` : `${gameLabel} matchup confirmed`);
+        return;
+      }
+
+      const timeChanged = prev.tipOffMinutes !== next.tipOffMinutes;
+      const dayChanged = norm(prev.dayLabel) !== norm(next.dayLabel);
+      const courtChanged = norm(prev.court) !== norm(next.court);
+      const venueChanged = norm(prev.venueName) !== norm(next.venueName);
+      const opponentChanged = norm(prev.opponent) !== norm(next.opponent);
+
+      if (timeChanged || dayChanged || courtChanged) {
+        const parts: string[] = [];
+        if (dayChanged && next.dayLabel) parts.push(next.dayLabel);
+        if (timeChanged || dayChanged) parts.push(formatTime(next.tipOffMinutes));
+        if (courtChanged && next.court) {
+          const courtText = /^(court|rink|field|pad|pitch|diamond|gym|surface)\b/i.test(
+            next.court.trim()
+          )
+            ? next.court.trim()
+            : `Court ${next.court.trim()}`;
+          parts.push(courtText);
+        }
+        changes.push(`${gameLabel} moved to ${parts.join(" • ")}`);
+      } else if (venueChanged && next.venueName) {
+        changes.push(`${gameLabel} moved to ${next.venueName}`);
+      } else if (opponentChanged && next.opponent) {
+        changes.push(`${gameLabel} opponent updated to ${next.opponent}`);
+      }
+    });
+
+    if (changes.length === 0 && prevGames.length !== nextGames.length) {
+      const diff = nextGames.length - prevGames.length;
+      if (diff > 0) {
+        changes.push(`${diff} new game${diff > 1 ? "s" : ""} added to schedule`);
+      } else {
+        changes.push(`Schedule updated (${nextGames.length} games)`);
+      }
+    }
+
+    if (changes.length === 0) return null;
+    if (changes.length <= 2) return changes.join(" • ");
+    return `${changes.slice(0, 2).join(" • ")} (+${changes.length - 2} more)`;
+  };
+
+  const syncLatestRunSheet = useCallback(
+    async ({ manual = false }: { manual?: boolean } = {}) => {
+      if (!slug) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setIsOffline(true);
+        setSyncStatus("offline");
+        return;
+      }
+
+      const now = Date.now();
+      if (!manual && now - lastSyncAttemptAtRef.current < 15_000) {
+        return;
+      }
+      if (syncInFlightRef.current) return;
+
+      lastSyncAttemptAtRef.current = now;
+      syncInFlightRef.current = true;
+      if (manual) {
+        setIsManualSyncing(true);
+      }
+
+      // Check for new Vercel deploy Service Worker on resume/manual refresh (same cooldown)
+      if (swRegistrationRef.current) {
+        swRegistrationRef.current.update().catch(() => {});
+      }
+
+      if (isDemoSlug) {
+        setLastSyncedAt(new Date());
+        setSyncStatus("live");
+        setIsOffline(false);
+        syncInFlightRef.current = false;
+        if (manual) setIsManualSyncing(false);
+        return;
+      }
+
+      const fetchStartedAt = Date.now();
+      try {
+        const apiRes = await fetch(`/api/tournaments/${encodeURIComponent(slug)}`, {
+          cache: "no-store",
+        }).catch(() => null);
+
+        if (apiRes && apiRes.ok) {
+          const apiData = await apiRes.json().catch(() => null);
+          if (apiData) {
+            setSheetNotFound(false);
+            setIsOffline(false);
+            setSyncStatus("live");
+
+            if (
+              apiData.venueFuel &&
+              Array.isArray(apiData.venueFuel.quickLunchSpots) &&
+              apiData.venueFuel.quickLunchSpots.length > 0 &&
+              Array.isArray(apiData.venueFuel.dinnerSpots) &&
+              apiData.venueFuel.dinnerSpots.length > 0
+            ) {
+              const hydratedFuel = {
+                key: String(apiData.venueFuel.key || ""),
+                quickLunchSpots: apiData.venueFuel.quickLunchSpots,
+                dinnerSpots: apiData.venueFuel.dinnerSpots,
+                coffeeSpots: Array.isArray(apiData.venueFuel.coffeeSpots)
+                  ? apiData.venueFuel.coffeeSpots
+                  : [],
+              };
+              setDynamicFuel(hydratedFuel);
+            }
+
+            const apiGames = Array.isArray(apiData.games) ? apiData.games : [];
+            const isStaleRelativeToLocalMutation =
+              lastLocalGamesMutationAtRef.current > fetchStartedAt;
+
+            let latestGames = gamesRef.current;
+            if (apiGames.length > 0 && !isStaleRelativeToLocalMutation) {
+              const sortedIncoming = sortGamesChronologically(apiGames as Game[]) as Game[];
+              const changeSummary = summarizeScheduleChanges(gamesRef.current, sortedIncoming);
+              latestGames = sortedIncoming;
+
+              if (changeSummary || gamesRef.current.length === 0) {
+                setGames(sortedIncoming);
+              }
+              if (changeSummary) {
+                setScheduleUpdateBanner({
+                  summary: changeSummary,
+                  updatedAt: formatSyncClock(new Date()),
+                });
+              }
+
+              const hasRealIncoming = sortedIncoming.some(
+                (g: any) => !g?.isPlaceholder && !/tbd|pending/i.test(String(g?.opponent || ""))
+              );
+              if (hasRealIncoming) {
+                setTournament((prev) =>
+                  prev.schedulePending ? { ...prev, schedulePending: false } : prev
+                );
+              }
+            }
+
+            if (apiData.tournament || apiData.trip) {
+              const t = apiData.tournament || {};
+              const tr = apiData.trip || {};
+              setTournament((prev) => ({
+                ...prev,
+                name: t.name || prev.name,
+                teamName: tr.team_name || t.team_name || prev.teamName,
+                city: t.city || prev.city,
+                dates: t.dates || prev.dates,
+                hotel:
+                  t.hotel === null
+                    ? { name: "", address: "", rate: "", breakfastHours: "", checkoutTime: "" }
+                    : {
+                        ...prev.hotel,
+                        ...(t.hotel && typeof t.hotel === "object" ? t.hotel : {}),
+                        name: t.hotel?.name || tr.hotel_name || t.hotel_name || prev.hotel.name,
+                        address:
+                          t.hotel?.address ||
+                          tr.hotel_address ||
+                          t.hotel_address ||
+                          prev.hotel.address,
+                        breakfastHours:
+                          t.hotel?.breakfastHours ||
+                          t.hotel_breakfast_hours ||
+                          prev.hotel.breakfastHours,
+                        checkoutTime:
+                          t.hotel?.checkoutTime ||
+                          t.hotel_checkout_time ||
+                          prev.hotel.checkoutTime,
+                      },
+              }));
+            }
+
+            const syncedNow = new Date();
+            setLastSyncedAt(syncedNow);
+
+            try {
+              const snapshotKey = `awayday_offline_snapshot_${slug}`;
+              const cacheKey = `awayday_cache_${slug}`;
+              const existingRaw =
+                window.localStorage.getItem(snapshotKey) || window.localStorage.getItem(cacheKey);
+              const existingSnap = existingRaw ? JSON.parse(existingRaw) : {};
+              const serialized = JSON.stringify({
+                ...(existingSnap && typeof existingSnap === "object" ? existingSnap : {}),
+                tournament: apiData.tournament || existingSnap?.tournament,
+                games: latestGames,
+                apiPayload: apiData,
+                updatedAt: syncedNow.getTime(),
+              });
+              window.localStorage.setItem(snapshotKey, serialized);
+              window.localStorage.setItem(cacheKey, serialized);
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+        }
+
+        const { data: tripMealData } = await supabase
+          .from("team_trips")
+          .select("active_meal_mode")
+          .eq("share_slug", slug)
+          .maybeSingle();
+        if (
+          tripMealData?.active_meal_mode === "lunch" ||
+          tripMealData?.active_meal_mode === "dinner" ||
+          tripMealData?.active_meal_mode === "auto"
+        ) {
+          setManualMealMode(tripMealData.active_meal_mode);
+        }
+      } catch {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setIsOffline(true);
+          setSyncStatus("offline");
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (manual) {
+          setIsManualSyncing(false);
+        }
+      }
+    },
+    [slug, isDemoSlug]
+  );
+
+  // Foreground resume (iOS Home Screen PWA thaw) + 3-minute active poll while visible & online
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        syncLatestRunSheet();
+      }
+    };
+
+    const handleResumeOnline = () => {
+      setIsOffline(false);
+      syncLatestRunSheet();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("online", handleResumeOnline);
+
+    const pollIntervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        syncLatestRunSheet();
+      }
+    }, 180_000);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("online", handleResumeOnline);
+      window.clearInterval(pollIntervalId);
+    };
+  }, [syncLatestRunSheet]);
 
   const handleConfirmPlaceholderSlot = async (targetGame: Game) => {
     if (typeof window === "undefined") return;
@@ -5079,30 +5388,41 @@ function RunSheetContent({
               </span>
             </button>
             <div className="flex items-center gap-2">
-              <div
-                role="status"
-                aria-live="polite"
-                className={`flex items-center gap-1.5 select-none pointer-events-none ${
-                  isOffline
-                    ? "px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80"
-                    : "px-1.5 py-0.5"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    isOffline ? "bg-[#D59B42]" : syncPillMeta.dotClass
-                  }`}
-                />
-                <span
-                  className={`whitespace-nowrap ${
-                    isOffline
-                      ? "text-[10px] sm:text-[11px] font-bold text-amber-800"
-                      : "text-[11px] font-medium text-slate-500"
-                  }`}
+              {isOffline ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 select-none pointer-events-none"
                 >
-                  {isOffline ? "Offline • Showing last saved sheet" : syncPillMeta.label}
-                </span>
-              </div>
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[#D59B42]" />
+                  <span className="whitespace-nowrap text-[10px] sm:text-[11px] font-bold text-amber-800">
+                    Offline • Showing last saved sheet
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  role="status"
+                  aria-live="polite"
+                  onClick={() => syncLatestRunSheet({ manual: true })}
+                  disabled={isManualSyncing}
+                  title="Tap to refresh latest schedule"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-full hover:bg-white/80 active:scale-[0.97] border border-transparent hover:border-[#E9E5DE] transition-all cursor-pointer select-none"
+                >
+                  {isManualSyncing ? (
+                    <Loader2 className="w-3 h-3 text-emerald-600 animate-spin shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncPillMeta.dotClass}`} />
+                  )}
+                  <span className="whitespace-nowrap text-[11px] font-medium text-slate-600 tabular-nums">
+                    {isManualSyncing
+                      ? "Syncing…"
+                      : lastSyncedAt
+                        ? `Synced at ${formatSyncClock(lastSyncedAt)}`
+                        : syncPillMeta.label}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Notifications and hub tips"
@@ -5194,6 +5514,40 @@ function RunSheetContent({
       </header>
 
       <main className="max-w-md mx-auto w-full px-3 sm:px-4 pb-32 pt-1">
+        {scheduleUpdateBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-3 rounded-2xl bg-[#0F1E36] text-white border border-[#1E3A5F] px-3.5 py-2.5 shadow-sm flex items-start justify-between gap-2.5 animate-in fade-in-50 slide-in-from-top-1 duration-200"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <span className="mt-0.5 p-1 rounded-lg bg-[#D59B42]/20 text-[#F4D06F] shrink-0">
+                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#F4D06F]">
+                    Schedule Updated
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-300 tabular-nums">
+                    • {scheduleUpdateBanner.updatedAt}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-white/95 leading-snug mt-0.5">
+                  {scheduleUpdateBanner.summary}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScheduleUpdateBanner(null)}
+              aria-label="Dismiss schedule update banner"
+              className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {activeTab === "schedule" && (
           <div key="schedule" className="animate-in fade-in-50 duration-200 ease-out">
         {unifiedActiveTournaments.length > 1 && (

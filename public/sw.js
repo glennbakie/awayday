@@ -1,4 +1,4 @@
-const CACHE_NAME = "awayday-offline-v1";
+const CACHE_NAME = "awayday-offline-v2";
 const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener("install", () => {
