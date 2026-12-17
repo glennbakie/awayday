@@ -466,8 +466,6 @@ function RunSheetContent({
   const [showPassModal, setShowPassModal] = useState<boolean>(false);
   const [passCopied, setPassCopied] = useState<boolean>(false);
   const [passShareCopied, setPassShareCopied] = useState<boolean>(false);
-  const [syncLinkCopied, setSyncLinkCopied] = useState<boolean>(false);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<"idle" | "syncing" | "synced" | "error">("idle");
   const [recentCloudSheets, setRecentCloudSheets] = useState<
     Array<{ slug: string; name: string; teamName: string; city: string; dates: string }>
   >([]);
@@ -2397,25 +2395,6 @@ function RunSheetContent({
     }
   };
 
-  const handleCopyWorkspaceSyncLink = async () => {
-    if (typeof window === "undefined") return;
-    const slugs = Array.from(
-      new Set(
-        [slug, ...unifiedActiveTournaments.map((t) => t.slug)].filter(
-          (s) => s && s !== "test-team"
-        )
-      )
-    );
-    const syncUrl = `${window.location.origin}/t/${encodeURIComponent(slug)}?admin=true&sync_slugs=${encodeURIComponent(slugs.join(","))}`;
-    try {
-      await navigator.clipboard.writeText(syncUrl);
-      setSyncLinkCopied(true);
-      window.setTimeout(() => setSyncLinkCopied(false), 2500);
-    } catch {
-      // Ignore clipboard errors
-    }
-  };
-
   const handleDeleteVaultTournament = async (
     target: VaultTournament,
     skipConfirm: boolean = false
@@ -2748,34 +2727,6 @@ function RunSheetContent({
       const msg = err?.message || "Network error saving to server";
       console.error("PATCH /api/tournaments/[slug] games sync error:", err);
       return { ok: false, error: msg };
-    }
-  };
-
-  const handleManualCloudSync = async () => {
-    if (isDemoSlug) return;
-    setCloudSyncStatus("syncing");
-    try {
-      const res = await fetch(`/api/tournaments/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tournament,
-          games,
-          schedule_pending: Boolean(tournament.schedulePending),
-          is_archived: Boolean(tournament.is_archived),
-        }),
-      });
-      if (res.ok) {
-        setCloudSyncStatus("synced");
-        await refreshVaultTournaments();
-        window.setTimeout(() => setCloudSyncStatus("idle"), 2500);
-      } else {
-        setCloudSyncStatus("error");
-        window.setTimeout(() => setCloudSyncStatus("idle"), 3000);
-      }
-    } catch {
-      setCloudSyncStatus("error");
-      window.setTimeout(() => setCloudSyncStatus("idle"), 3000);
     }
   };
 
@@ -6247,23 +6198,6 @@ function RunSheetContent({
                           );
                         })}
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleCopyWorkspaceSyncLink}
-                        className="w-full min-h-[38px] mt-1.5 rounded-xl bg-[#F7F6F2] hover:bg-[#EFEFEA] border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        {syncLinkCopied ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                            <span>Sync link copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Copy Sync Link for Mobile/Desktop</span>
-                          </>
-                        )}
-                      </button>
                       {!isStandalonePwa && (
                         <button
                           type="button"
@@ -6272,30 +6206,6 @@ function RunSheetContent({
                         >
                           <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Add to Home Screen</span>
-                        </button>
-                      )}
-                      {!isDemoSlug && (
-                        <button
-                          type="button"
-                          onClick={handleManualCloudSync}
-                          disabled={cloudSyncStatus === "syncing"}
-                          className="w-full min-h-[38px] mt-1.5 rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                        >
-                          {cloudSyncStatus === "syncing" ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                              <span>Syncing Sheet to Cloud...</span>
-                            </>
-                          ) : cloudSyncStatus === "synced" ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                              <span>Synced to Cloud!</span>
-                            </>
-                          ) : cloudSyncStatus === "error" ? (
-                            <span>Sync failed — Retry</span>
-                          ) : (
-                            <span>Sync Sheet to Cloud</span>
-                          )}
                         </button>
                       )}
                       <button
@@ -10462,47 +10372,6 @@ function RunSheetContent({
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCopyWorkspaceSyncLink}
-                  className="w-full min-h-[38px] mt-1.5 rounded-xl bg-[#F7F6F2] hover:bg-[#EFEFEA] border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  {syncLinkCopied ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                      <span>Sync link copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Copy Sync Link for Mobile/Desktop</span>
-                    </>
-                  )}
-                </button>
-                {!isDemoSlug && (
-                  <button
-                    type="button"
-                    onClick={handleManualCloudSync}
-                    disabled={cloudSyncStatus === "syncing"}
-                    className="w-full min-h-[38px] mt-1.5 rounded-xl bg-white hover:bg-slate-50 border border-[#CFC7B8] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    {cloudSyncStatus === "syncing" ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                        <span>Syncing Sheet to Cloud...</span>
-                      </>
-                    ) : cloudSyncStatus === "synced" ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                        <span>Synced to Cloud!</span>
-                      </>
-                    ) : cloudSyncStatus === "error" ? (
-                      <span>Sync failed — Retry</span>
-                    ) : (
-                      <span>Sync Sheet to Cloud</span>
-                    )}
-                  </button>
-                )}
               </div>
 
               {archivedVaultTournaments.length > 0 && (
