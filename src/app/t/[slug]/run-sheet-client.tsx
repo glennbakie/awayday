@@ -694,6 +694,11 @@ function RunSheetContent({
       } catch {
         // Ignore storage access errors
       }
+      try {
+        document.cookie = `awayday_last_slug=${encodeURIComponent(slug)}; path=/; max-age=2592000; SameSite=Lax`;
+      } catch {
+        // Ignore cookie errors
+      }
     }
   }, [slug]);
 

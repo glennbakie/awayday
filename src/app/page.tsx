@@ -82,6 +82,18 @@ function readDeletedAndArchivedSlugs(): Set<string> {
   return excluded;
 }
 
+function readLastSlugCookie(excluded: Set<string>): string | null {
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)awayday_last_slug=([^;]+)/);
+    if (!match?.[1]) return null;
+    const decoded = decodeURIComponent(match[1]).trim();
+    if (!decoded || excluded.has(decoded)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 function resolveBestActiveTournamentSlug(now: number): string | null {
   const excluded = readDeletedAndArchivedSlugs();
   const bySlug = new Map<string, CandidateTournament>();
@@ -167,7 +179,16 @@ function resolveBestActiveTournamentSlug(now: number): string | null {
   });
 
   if (activeCandidates.length === 0) {
-    return null;
+    // Fallback to awayday_last_slug in localStorage, then first-party cookie (for isolated iOS PWA storage)
+    try {
+      const localLast = localStorage.getItem("awayday_last_slug")?.trim();
+      if (localLast && !excluded.has(localLast)) {
+        return localLast;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return readLastSlugCookie(excluded);
   }
 
   // Sort by closest active/upcoming tournament (startDate / nextGameTipOffMs), then most recently updated
@@ -222,6 +243,8 @@ export default function HomePage() {
           router.replace(`/t/${encodeURIComponent(targetSlug)}`);
           return;
         }
+        router.replace("/claim?source=pwa");
+        return;
       }
     } catch {
       // Ignore storage / matchMedia errors

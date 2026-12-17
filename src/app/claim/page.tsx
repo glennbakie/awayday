@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Upload, CheckCircle2, FileText, Loader2, X, CalendarDays, MapPin, Share2 } from "lucide-react";
@@ -102,7 +102,78 @@ function ClaimPageContent() {
   const [teamName, setTeamName] = useState("");
   const [contactInfo, setContactInfo] = useState("");
   const [passCopied, setPassCopied] = useState(false);
+  const [showPwaOpenSheetCard, setShowPwaOpenSheetCard] = useState(false);
+  const [openSheetInput, setOpenSheetInput] = useState("");
+  const [openSheetError, setOpenSheetError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const isStandalonePwa =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true ||
+        searchParams.get("source") === "pwa";
+
+      if (!isStandalonePwa) {
+        setShowPwaOpenSheetCard(false);
+        return;
+      }
+
+      const hasCookieSlug = Boolean(
+        document.cookie.match(/(?:^|;\s*)awayday_last_slug=([^;]+)/)?.[1]
+      );
+      const hasLocalLast = Boolean(localStorage.getItem("awayday_last_slug")?.trim());
+      let hasLocalLists = false;
+      try {
+        const visited = JSON.parse(localStorage.getItem("awayday_visited_tournaments_v1") || "[]");
+        const saved = JSON.parse(localStorage.getItem("awayday_saved_sheets") || "[]");
+        hasLocalLists =
+          (Array.isArray(visited) && visited.length > 0) ||
+          (Array.isArray(saved) && saved.length > 0);
+      } catch {
+        hasLocalLists = false;
+      }
+
+      setShowPwaOpenSheetCard(!hasCookieSlug && !hasLocalLast && !hasLocalLists);
+    } catch {
+      setShowPwaOpenSheetCard(false);
+    }
+  }, [searchParams]);
+
+  const handleOpenExistingRunSheet = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = openSheetInput.trim();
+    if (!raw) {
+      setOpenSheetError("Paste your team's /t/... link or tournament code.");
+      return;
+    }
+
+    let extractedSlug = "";
+    const urlMatch = raw.match(/\/t\/([^/?#\s]+)/i);
+    if (urlMatch?.[1]) {
+      extractedSlug = decodeURIComponent(urlMatch[1]).replace(/[\])}[{(]/g, "").trim();
+    } else if (!/\s/.test(raw) && !raw.includes("://")) {
+      extractedSlug = raw.replace(/^\/+/, "").replace(/[\])}[{(]/g, "").trim();
+    }
+
+    if (!extractedSlug) {
+      setOpenSheetError("Enter a valid AwayDay /t/... link or tournament slug.");
+      return;
+    }
+
+    setOpenSheetError(null);
+    try {
+      localStorage.setItem("awayday_last_slug", extractedSlug);
+    } catch {
+      // Ignore storage access errors
+    }
+    try {
+      document.cookie = `awayday_last_slug=${encodeURIComponent(extractedSlug)}; path=/; max-age=2592000; SameSite=Lax`;
+    } catch {
+      // Ignore cookie errors
+    }
+    router.replace(`/t/${encodeURIComponent(extractedSlug)}`);
+  };
 
   const runScheduleExtraction = async (selectedFiles: File[], targetTeam: string) => {
     if (selectedFiles.length === 0) return null;
@@ -608,6 +679,45 @@ function ClaimPageContent() {
       </header>
 
       <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
+        {showPwaOpenSheetCard && (
+          <section className="bg-white rounded-[26px] p-5 border-[1.5px] border-[#0F1E36] shadow-[0_2px_0_0_rgba(15,30,54,0.1)] space-y-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-[#D1D5DB] text-[#0B192C] text-[11px] font-black uppercase tracking-wider">
+                Open Your Active Tournament
+              </span>
+              <h2 className="text-base font-black text-[#0B192C] tracking-tight mt-2">
+                Already have a team link?
+              </h2>
+              <p className="text-xs font-semibold text-[#5C6B7B] mt-0.5 leading-relaxed">
+                Paste your team&apos;s AwayDay link or tournament code once to connect this Home Screen icon.
+              </p>
+            </div>
+            <form onSubmit={handleOpenExistingRunSheet} className="space-y-2">
+              <input
+                type="text"
+                value={openSheetInput}
+                onChange={(e) => {
+                  setOpenSheetInput(e.target.value);
+                  if (openSheetError) setOpenSheetError(null);
+                }}
+                placeholder="Paste /t/... link or tournament slug"
+                autoCapitalize="none"
+                autoCorrect="off"
+                className="w-full rounded-xl bg-[#F7F6F2] border border-[#CFC7B8] px-3.5 py-2.5 text-sm font-semibold text-[#0B192C] placeholder:text-slate-400 focus:bg-white focus:border-[#0F1E36] focus:outline-none"
+              />
+              {openSheetError && (
+                <p className="text-xs font-bold text-red-600">{openSheetError}</p>
+              )}
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-sm font-black px-4 py-2.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+              >
+                Open Run-Sheet
+              </button>
+            </form>
+          </section>
+        )}
+
         <div className="w-full rounded-2xl bg-[#D8C7B1] border-[1.5px] border-[#C5B198] px-5 py-3 text-center shadow-tactile-sm">
           <p className="text-balance text-sm sm:text-base font-bold leading-snug text-[#0F1E36]">
             All your team&apos;s tournament travel info in one place.
