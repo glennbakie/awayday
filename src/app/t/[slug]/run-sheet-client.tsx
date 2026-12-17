@@ -7909,37 +7909,6 @@ function RunSheetContent({
             );
           })}
         </div>
-
-        {/* Dual Prominent Share Buttons */}
-        <div className="space-y-1.5 pt-1">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handlePassToMyTeam}
-              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Pass to my team</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleShareWithAnotherSquad}
-              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Share with a Squad</span>
-            </button>
-          </div>
-          {quickShareToast && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
-            >
-              ✓ {quickShareToast}
-            </div>
-          )}
-        </div>
         {/* =========================================================
             MEAL INFO SECTION (Dynamically Computed Timestamps)
         ========================================================= */}
@@ -8654,15 +8623,7 @@ function RunSheetContent({
           );
         })()}
 
-          </div>
-          );
-        })()}
-
-        {(activeTab === "travel" || activeTab === "hotel") && (() => {
-          const hotelAlerts = alerts.filter(a => a.gameId === "hotel");
-          return (
-          <div key="travel" className="space-y-3 animate-in fade-in-50 duration-200 ease-out">
-        {/* Dual Prominent Share Buttons */}
+        {/* Dual Prominent Share Buttons (Bottom of Fuel Tab) */}
         <div className="space-y-1.5 pt-1">
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -8692,6 +8653,15 @@ function RunSheetContent({
             </div>
           )}
         </div>
+
+          </div>
+          );
+        })()}
+
+        {(activeTab === "travel" || activeTab === "hotel") && (() => {
+          const hotelAlerts = alerts.filter(a => a.gameId === "hotel");
+          return (
+          <div key="travel" className="space-y-3 animate-in fade-in-50 duration-200 ease-out">
         {/* =========================================================
             ANY-CITY TRAVEL CORRIDOR & HIGHWAY PIT STOPS ENGINE
         ========================================================= */}
@@ -9463,6 +9433,37 @@ function RunSheetContent({
           </div>
         </section>
         )}
+
+        {/* Dual Prominent Share Buttons (Bottom of Travel Tab) */}
+        <div className="space-y-1.5 pt-1">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handlePassToMyTeam}
+              className="min-h-[40px] rounded-xl bg-[#0F1E36] hover:bg-[#1A365D] text-white text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pass to my team</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWithAnotherSquad}
+              className="min-h-[40px] rounded-xl bg-[#F7F3EA] hover:bg-[#EFE8D8] border-[1.5px] border-[#C5B198] text-[#0F1E36] text-xs font-bold px-3 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Share with a Squad</span>
+            </button>
+          </div>
+          {quickShareToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center"
+            >
+              ✓ {quickShareToast}
+            </div>
+          )}
+        </div>
 
           </div>
           );
