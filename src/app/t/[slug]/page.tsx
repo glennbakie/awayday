@@ -114,7 +114,12 @@ export async function generateMetadata({
   return {
     title,
     description,
-    manifest: `/api/manifest?slug=${encodeURIComponent(cleanSlug)}`,
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: "AwayDay",
+    },
     openGraph: {
       title,
       description,

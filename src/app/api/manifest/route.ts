@@ -1,16 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function GET(request: NextRequest) {
-  const rawSlug = request.nextUrl.searchParams.get("slug") || "";
-  const slug = rawSlug.replace(/[\])}[{(]/g, "").trim();
-  const isManage = request.nextUrl.searchParams.get("manage") === "1";
-
+export async function GET() {
   const manifest = {
     name: "AwayDay",
     short_name: "AwayDay",
     description: "Games, gyms, hotels, and team plans in one live link. No app download required.",
-    start_url: slug ? `/t/${encodeURIComponent(slug)}${isManage ? "/manage" : ""}` : "/",
-    scope: slug && isManage ? `/t/${encodeURIComponent(slug)}` : "/",
+    start_url: "/?source=pwa",
+    scope: "/",
     display: "standalone",
     background_color: "#F8F6F1",
     theme_color: "#0F1E36",

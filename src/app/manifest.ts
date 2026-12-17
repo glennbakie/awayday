@@ -2,10 +2,10 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'AwayDay — Team Tournament Planner',
+    name: 'AwayDay',
     short_name: 'AwayDay',
     description: 'Games, gyms, hotels, and team plans in one live link. No app download required.',
-    start_url: '/',
+    start_url: '/?source=pwa',
     scope: '/',
     display: 'standalone',
     background_color: '#FAF8F5',

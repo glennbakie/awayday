@@ -26,6 +26,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://awayday-omega.vercel.app"),
+  manifest: "/manifest.webmanifest",
   title: "AwayDay | Your Team's Travel Planner",
   description: "All your team's tournament travel info in one place.",
   openGraph: {

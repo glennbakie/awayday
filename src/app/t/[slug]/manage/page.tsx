@@ -6,22 +6,14 @@ import type { Metadata } from "next";
 import { supabase } from "@/lib/supabase";
 import RunSheetClient from "../run-sheet-client";
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
-  const resolvedParams = await Promise.resolve(params);
-  let rawSlug = resolvedParams?.slug || "test-team";
-  try {
-    rawSlug = decodeURIComponent(rawSlug);
-  } catch {
-    // Keep rawSlug if URI decoding fails
-  }
-  const cleanSlug = rawSlug.replace(/[\])}[{(]/g, "").trim() || "test-team";
-
+export async function generateMetadata(): Promise<Metadata> {
   return {
-    manifest: `/api/manifest?slug=${encodeURIComponent(cleanSlug)}&manage=1`,
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: "AwayDay",
+    },
   };
 }
 
