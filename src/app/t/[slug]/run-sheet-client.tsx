@@ -3296,8 +3296,10 @@ function RunSheetContent({
     ) {
       return null;
     }
-    const prevGameEndMinutes = currentGame.tipOffMinutes + 75;
-    const downtimeMinutes = nextGameInList.tipOffMinutes - prevGameEndMinutes;
+    const prevGameEndMinutes = currentGame.tipOffMinutes + 60;
+    const arrivalBufferMinutes = nextGameInList.warmupBufferMin || 30;
+    const nextArriveByMinutes = nextGameInList.tipOffMinutes - arrivalBufferMinutes;
+    const downtimeMinutes = nextArriveByMinutes - prevGameEndMinutes;
     if (downtimeMinutes <= 0) return null;
 
     const duration = formatDowntimeDuration(downtimeMinutes);
@@ -4744,7 +4746,8 @@ function RunSheetContent({
       const a = list[i];
       const b = list[i + 1];
       if (!isSameCalendarDay(a, b)) continue;
-      const gap = (b.tipOffMinutes ?? 0) - ((a.tipOffMinutes ?? 0) + 75);
+      const arrivalBufferMinutes = b.warmupBufferMin || 30;
+      const gap = ((b.tipOffMinutes ?? 0) - arrivalBufferMinutes) - ((a.tipOffMinutes ?? 0) + 60);
       if (gap > 0) return [a, b];
     }
     return null;
@@ -4776,7 +4779,7 @@ function RunSheetContent({
     ? games.find((g, idx) => idx > 0 && !isSameCalendarDay(games[0], g))
     : undefined;
 
-  const game1EndMinutes = ((lunchGameStart.tipOffMinutes ?? 720) + 75) % 1440;
+  const game1EndMinutes = ((lunchGameStart.tipOffMinutes ?? 720) + 60) % 1440;
   const game2WarmupMinutes = hasSameDayBackToBack
     ? Math.max(
         game1EndMinutes,
