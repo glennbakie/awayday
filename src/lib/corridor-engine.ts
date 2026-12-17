@@ -20,6 +20,8 @@ export interface DynamicPitStop {
   addressQuery?: string;
 }
 
+export const CORRIDOR_ROUTE_VERSION = 3;
+
 export interface DynamicTravelRoutePayload {
   key: string;
   origin: string;
@@ -31,6 +33,7 @@ export interface DynamicTravelRoutePayload {
   pitStops: DynamicPitStop[];
   source?: string;
   updatedAt?: string;
+  corridorVersion?: number;
 }
 
 export interface TravelCorridorPlan {
@@ -157,11 +160,225 @@ export function getGoogleMapsDirectionsUrl(origin: string, destination: string):
     api: "1",
     destination: cleanDest,
     travelmode: "driving",
+    avoid: "tolls",
   });
   if (cleanOrigin) {
     params.set("origin", cleanOrigin);
   }
   return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+export interface CanonicalCorridorSpec {
+  id: string;
+  routeSummary: string;
+  returnRouteSummary: string;
+  disallowedPattern: RegExp;
+  canonicalPitStops: DynamicPitStop[];
+}
+
+function normalizeCorridorGeo(value: string): string {
+  return (value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+const OTTAWA_METRO_RE =
+  /\b(ottawa|kanata|orleans|nepean|barrhaven|stittsville|gloucester|vanier|manotick|gatineau|hull|aylmer)\b/i;
+const MONTREAL_METRO_RE =
+  /\b(montreal|laval|longueuil|brossard|pointe[- ]claire|dorval|saint[- ]laurent|st\.?\s*laurent|kirkland|beaconsfield|dollard[- ]des[- ]ormeaux|westmount|verdun|lasalle|lachine|anjou|boucherville|saint[- ]hubert|terrebonne|repentigny|blainville|vaudreuil)\b/i;
+const TORONTO_GTA_RE =
+  /\b(toronto|mississauga|brampton|vaughan|markham|oakville|burlington|richmond\s*hill|scarborough|etobicoke|north\s*york|east\s*york|pickering|ajax|whitby|oshawa|milton|newmarket|aurora|thornhill|woodbridge|concord|gta|greater\s*toronto)\b/i;
+
+const OTTAWA_MTL_DISALLOWED_RE =
+  /\b(vankleek|a-?20|20\s*e|20\s*w|autoroute\s*20|hwy\s*34|route\s*34|a-?30|autoroute\s*30|407|etr)\b/i;
+const TORONTO_OTT_DISALLOWED_RE = /\b(407|etr|hwy\s*7|highway\s*7)\b/i;
+
+export function resolveCanonicalCorridor(
+  origin: string,
+  destination: string
+): CanonicalCorridorSpec | null {
+  const normOrigin = normalizeCorridorGeo(origin);
+  const normDest = normalizeCorridorGeo(destination);
+  if (!normOrigin || !normDest) return null;
+
+  const originOttawa = OTTAWA_METRO_RE.test(normOrigin);
+  const destOttawa = OTTAWA_METRO_RE.test(normDest);
+  const originMontreal = MONTREAL_METRO_RE.test(normOrigin);
+  const destMontreal = MONTREAL_METRO_RE.test(normDest);
+  const originGta = TORONTO_GTA_RE.test(normOrigin);
+  const destGta = TORONTO_GTA_RE.test(normDest);
+
+  if (originOttawa && destMontreal) {
+    return {
+      id: "ottawa-to-montreal",
+      routeSummary: "Hwy 417 E → A-40 E",
+      returnRouteSummary: "A-40 W → Hwy 417 W",
+      disallowedPattern: OTTAWA_MTL_DISALLOWED_RE,
+      canonicalPitStops: [
+        {
+          town: "Casselman, ON",
+          highwayExit: "Hwy 417 Exit 66",
+          driveTimeFromOrigin: "~45m",
+          category: "Coffee & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, McDonald's, Esso, Petro-Canada, Clean Restrooms",
+          addressQuery: "Hwy 417 Exit 66, Casselman, ON",
+        },
+        {
+          town: "Rigaud, QC",
+          highwayExit: "A-40 Exit 12 / 17",
+          driveTimeFromOrigin: "~1h 20m",
+          category: "Halfway Fuel & Restrooms",
+          fuelAndCoffeeOptions: "Tim Hortons, Ultramar, Shell, Clean Restrooms",
+          addressQuery: "Autoroute 40 Exit 12, Rigaud, QC",
+        },
+      ],
+    };
+  }
+
+  if (originMontreal && destOttawa) {
+    return {
+      id: "montreal-to-ottawa",
+      routeSummary: "A-40 W → Hwy 417 W",
+      returnRouteSummary: "Hwy 417 E → A-40 E",
+      disallowedPattern: OTTAWA_MTL_DISALLOWED_RE,
+      canonicalPitStops: [
+        {
+          town: "Rigaud, QC",
+          highwayExit: "A-40 Exit 12 / 17",
+          driveTimeFromOrigin: "~50m",
+          category: "Coffee & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, Ultramar, Shell, Clean Restrooms",
+          addressQuery: "Autoroute 40 Exit 12, Rigaud, QC",
+        },
+        {
+          town: "Casselman, ON",
+          highwayExit: "Hwy 417 Exit 66",
+          driveTimeFromOrigin: "~1h 25m",
+          category: "Final Fuel & Restrooms",
+          fuelAndCoffeeOptions: "Tim Hortons, McDonald's, Esso, Petro-Canada, Clean Restrooms",
+          addressQuery: "Hwy 417 Exit 66, Casselman, ON",
+        },
+      ],
+    };
+  }
+
+  if (originGta && destOttawa) {
+    return {
+      id: "gta-to-ottawa",
+      routeSummary: "Hwy 401 E → Hwy 416 N",
+      returnRouteSummary: "Hwy 416 S → Hwy 401 W",
+      disallowedPattern: TORONTO_OTT_DISALLOWED_RE,
+      canonicalPitStops: [
+        {
+          town: "Port Hope, ON",
+          highwayExit: "ONroute Port Hope (Hwy 401 E)",
+          driveTimeFromOrigin: "~1h 05m",
+          category: "Coffee & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, Starbucks, Wendy's, Canadian Tire Gas+, Clean Restrooms",
+          addressQuery: "ONroute Port Hope, Hwy 401 Eastbound, Port Hope, ON",
+        },
+        {
+          town: "Trenton, ON",
+          highwayExit: "ONroute Trenton North (Hwy 401 E)",
+          driveTimeFromOrigin: "~1h 50m",
+          category: "Halfway Meal & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, Burger King, Popeyes, Esso, Clean Restrooms",
+          addressQuery: "ONroute Trenton North, Hwy 401 Eastbound, Trenton, ON",
+        },
+        {
+          town: "Odessa / Kingston, ON",
+          highwayExit: "ONroute Odessa (Hwy 401 E)",
+          driveTimeFromOrigin: "~2h 40m",
+          category: "Quick Stretch & Coffee",
+          fuelAndCoffeeOptions: "Tim Hortons, A&W, Shell, Clean Restrooms",
+          addressQuery: "ONroute Odessa, Hwy 401 Eastbound, Odessa, ON",
+        },
+        {
+          town: "Mallorytown, ON",
+          highwayExit: "ONroute Mallorytown North (Hwy 401 E)",
+          driveTimeFromOrigin: "~3h 15m",
+          category: "Final Fuel & Restrooms",
+          fuelAndCoffeeOptions: "Tim Hortons, Burger King, Esso, Clean Restrooms",
+          addressQuery: "ONroute Mallorytown North, Hwy 401 Eastbound, Mallorytown, ON",
+        },
+      ],
+    };
+  }
+
+  if (originOttawa && destGta) {
+    return {
+      id: "ottawa-to-gta",
+      routeSummary: "Hwy 416 S → Hwy 401 W",
+      returnRouteSummary: "Hwy 401 E → Hwy 416 N",
+      disallowedPattern: TORONTO_OTT_DISALLOWED_RE,
+      canonicalPitStops: [
+        {
+          town: "Mallorytown, ON",
+          highwayExit: "ONroute Mallorytown South (Hwy 401 W)",
+          driveTimeFromOrigin: "~1h 15m",
+          category: "Coffee & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, Burger King, Esso, Clean Restrooms",
+          addressQuery: "ONroute Mallorytown South, Hwy 401 Westbound, Mallorytown, ON",
+        },
+        {
+          town: "Napanee, ON",
+          highwayExit: "ONroute Napanee (Hwy 401 W)",
+          driveTimeFromOrigin: "~2h 00m",
+          category: "Halfway Meal & Fuel",
+          fuelAndCoffeeOptions: "Tim Hortons, Harvey's, Swiss Chalet, Esso, Clean Restrooms",
+          addressQuery: "ONroute Napanee, Hwy 401 Westbound, Napanee, ON",
+        },
+        {
+          town: "Trenton, ON",
+          highwayExit: "ONroute Trenton South (Hwy 401 W)",
+          driveTimeFromOrigin: "~2h 40m",
+          category: "Quick Stretch & Coffee",
+          fuelAndCoffeeOptions: "Tim Hortons, Burger King, Esso, Clean Restrooms",
+          addressQuery: "ONroute Trenton South, Hwy 401 Westbound, Trenton, ON",
+        },
+        {
+          town: "Newcastle, ON",
+          highwayExit: "ONroute Newcastle (Hwy 401 W)",
+          driveTimeFromOrigin: "~3h 30m",
+          category: "Final Fuel & Restrooms",
+          fuelAndCoffeeOptions: "Tim Hortons, Starbucks, Wendy's, Canadian Tire Gas+, Clean Restrooms",
+          addressQuery: "ONroute Newcastle, Hwy 401 Westbound, Newcastle, ON",
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
+export function sanitizeDynamicTravelRoute(
+  route: DynamicTravelRoutePayload
+): DynamicTravelRoutePayload {
+  const canonical = resolveCanonicalCorridor(route.origin, route.destination);
+  if (!canonical) {
+    return {
+      ...route,
+      corridorVersion: route.corridorVersion ?? CORRIDOR_ROUTE_VERSION,
+    };
+  }
+
+  const existingStops = Array.isArray(route.pitStops) ? route.pitStops : [];
+  const hasDisallowedStop = existingStops.some((stop) => {
+    const combined = `${stop.town || ""} ${stop.highwayExit || ""} ${stop.addressQuery || ""}`;
+    return canonical.disallowedPattern.test(combined);
+  });
+
+  return {
+    ...route,
+    routeSummary: canonical.routeSummary,
+    pitStops:
+      existingStops.length > 0 && !hasDisallowedStop
+        ? existingStops
+        : canonical.canonicalPitStops,
+    corridorVersion: CORRIDOR_ROUTE_VERSION,
+  };
 }
 
 export function getGoogleMapsDeepLink(address: string, origin?: string): string {
@@ -291,17 +508,35 @@ export function computeTravelCorridor(
       : 1;
   const durationHours = durationMinutes / 60;
 
-  const outboundHighway = hasDynamicRoute
-    ? dynamicRoute!.routeSummary || `${userOrigin} ➔ ${destinationCity}`
-    : `${userOrigin} ➔ ${destinationCity}`;
-  const returnHighway = hasDynamicRoute
-    ? `Return via ${dynamicRoute!.routeSummary || `${destinationCity} ➔ ${userOrigin}`}`
-    : `${destinationCity} ➔ ${userOrigin}`;
+  const outboundCanonical = resolveCanonicalCorridor(userOrigin, destAddr || destinationCity);
+  const returnCanonical = resolveCanonicalCorridor(destAddr || destinationCity, userOrigin);
 
-  const rawPitStops: DynamicPitStop[] =
+  const outboundHighway = outboundCanonical
+    ? outboundCanonical.routeSummary
+    : hasDynamicRoute
+      ? dynamicRoute!.routeSummary || `${userOrigin} ➔ ${destinationCity}`
+      : `${userOrigin} ➔ ${destinationCity}`;
+  const returnHighway = returnCanonical
+    ? returnCanonical.routeSummary
+    : hasDynamicRoute
+      ? `Return via ${dynamicRoute!.routeSummary || `${destinationCity} ➔ ${userOrigin}`}`
+      : `${destinationCity} ➔ ${userOrigin}`;
+
+  const dynamicPitStops: DynamicPitStop[] =
     hasDynamicRoute && Array.isArray(dynamicRoute!.pitStops)
       ? dynamicRoute!.pitStops
       : [];
+  const hasDisallowedDynamicStop = Boolean(
+    outboundCanonical &&
+      dynamicPitStops.some((stop) => {
+        const combined = `${stop.town || ""} ${stop.highwayExit || ""} ${stop.addressQuery || ""}`;
+        return outboundCanonical.disallowedPattern.test(combined);
+      })
+  );
+  const rawPitStops: DynamicPitStop[] =
+    outboundCanonical && (dynamicPitStops.length === 0 || hasDisallowedDynamicStop)
+      ? outboundCanonical.canonicalPitStops
+      : dynamicPitStops;
 
   const orderedPitStops =
     direction === "trip_home" ? [...rawPitStops].reverse() : rawPitStops;

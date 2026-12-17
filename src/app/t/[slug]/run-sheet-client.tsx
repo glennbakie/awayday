@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, Suspense } from "react
 import { useSearchParams, useParams, useRouter, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
+  CORRIDOR_ROUTE_VERSION,
   CorridorDirection,
   DiningStyle,
   DynamicTravelRoutePayload,
@@ -14,6 +15,7 @@ import {
   getGoogleMapsDirectionsUrl,
   getGoogleMapsSearchUrl,
   inferDiningStyle,
+  sanitizeDynamicTravelRoute,
 } from "@/lib/corridor-engine";
 import { generateQrMatrix } from "@/lib/qr-svg";
 import {
@@ -2691,7 +2693,7 @@ function RunSheetContent({
 
   const getMapsUrl = (address: string) => {
     const destinationQuery = encodeURIComponent(address);
-    return `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving`;
+    return `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving&avoid=tolls`;
   };
 
   const persistGamesToSupabase = async (
@@ -5215,7 +5217,7 @@ function RunSheetContent({
       return;
     }
 
-    const storageKey = `awayday_travel_route_v2_${activeTravelRouteKey}`;
+    const storageKey = `awayday_travel_route_v${CORRIDOR_ROUTE_VERSION}_${activeTravelRouteKey}`;
     try {
       const cachedRaw = window.localStorage.getItem(storageKey);
       if (cachedRaw) {
@@ -5228,7 +5230,9 @@ function RunSheetContent({
           Number.isFinite(parsed.durationMinutes) &&
           parsed.durationMinutes > 0
         ) {
-          setDynamicTravelRoute({ ...parsed, key: activeTravelRouteKey });
+          setDynamicTravelRoute(
+            sanitizeDynamicTravelRoute({ ...parsed, key: activeTravelRouteKey })
+          );
           setIsLoadingTravelRoute(false);
           setTravelRouteError(null);
           return;
@@ -5265,10 +5269,10 @@ function RunSheetContent({
         };
         if (controller.signal.aborted) return;
         if (data?.success && data.route) {
-          const normalizedRoute: DynamicTravelRoutePayload = {
+          const normalizedRoute: DynamicTravelRoutePayload = sanitizeDynamicTravelRoute({
             ...data.route,
             key: activeTravelRouteKey,
-          };
+          });
           setDynamicTravelRoute(normalizedRoute);
           try {
             window.localStorage.setItem(storageKey, JSON.stringify(normalizedRoute));
@@ -6849,7 +6853,7 @@ function RunSheetContent({
                   const destinationQuery = encodeURIComponent(
                     [nextGame.venueName, nextGame.venueAddress, nextGame.city].filter(Boolean).join(", ")
                   );
-                  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving`;
+                  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving&avoid=tolls`;
                   return (
                     <a
                       href={mapsUrl}
@@ -7516,7 +7520,7 @@ function RunSheetContent({
                   const destinationQuery = encodeURIComponent(
                     [game.venueName, game.venueAddress, game.city].filter(Boolean).join(", ")
                   );
-                  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving`;
+                  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${destinationQuery}&travelmode=driving&avoid=tolls`;
 
                   return (
                     <>
