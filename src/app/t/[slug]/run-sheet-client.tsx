@@ -9381,39 +9381,33 @@ function RunSheetContent({
           );
         })()}
 
-        {/* Bottom Utility Strip: Share with Teammate & Add to Home Screen */}
-        <div className="mt-4 flex flex-col items-center gap-1.5">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={handleShareToSquad}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-white hover:bg-[#F7F6F2] border border-[#DCE1E7] text-[#0B192C] text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-              aria-label="Share this run-sheet with a teammate"
-            >
-              <span>📤 Share with Teammate</span>
-            </button>
+        {/* Bottom Utility Strip: Add to Home Screen */}
+        {(!isStandalonePwa || (broadcastCopyToast && !isManagerToolsOpen)) && (
+          <div className="mt-4 flex flex-col items-center gap-1.5">
             {!isStandalonePwa && (
-              <button
-                type="button"
-                onClick={handleAddToHomeScreen}
-                className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-[#0F1E36] hover:bg-[#1A365D] border border-[#0F1E36] text-white text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-                aria-label="Add AwayDay to Home Screen"
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAddToHomeScreen}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full bg-[#0F1E36] hover:bg-[#1A365D] border border-[#0F1E36] text-white text-xs font-bold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+                  aria-label="Add AwayDay to Home Screen"
+                >
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add to Home Screen</span>
+                </button>
+              </div>
+            )}
+            {broadcastCopyToast && !isManagerToolsOpen && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-center"
               >
-                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add to Home Screen</span>
-              </button>
+                ✓ {broadcastCopyToast}
+              </div>
             )}
           </div>
-          {broadcastCopyToast && !isManagerToolsOpen && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-center"
-            >
-              ✓ {broadcastCopyToast}
-            </div>
-          )}
-        </div>
+        )}
 
         {/* Subtle Branded Footer (5-tap unlocks Manager Mode on this device) */}
         <footer className="mt-6 pb-8 flex flex-col items-center gap-2.5">
